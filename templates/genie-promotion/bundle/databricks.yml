@@ -1,0 +1,12 @@
+# Shared base. "python -m genie render" adds the bundle name, selected target,
+# title, description, warehouse and any managed permissions to a disposable copy.
+bundle:
+  engine: direct
+  databricks_cli_version: "= 1.20.0"
+
+resources:
+  genie_spaces:
+    genie_space:
+      file_path: ./space.geniespace.json
+      lifecycle:
+        prevent_destroy: true

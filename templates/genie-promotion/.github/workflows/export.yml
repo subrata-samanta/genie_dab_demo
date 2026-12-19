@@ -1,0 +1,57 @@
+name: Export DEV to a pull request
+on:
+  workflow_dispatch:
+    inputs:
+      space:
+        description: Existing configured folder key under spaces/
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: genie-export-${{ inputs.space }}
+  cancel-in-progress: false
+
+jobs:
+  export:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dev
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    env:
+      SPACE: ${{ inputs.space }}
+    steps:
+      - name: Check the folder key
+        run: '[[ "$SPACE" =~ ^[a-z][a-z0-9-]{0,49}$ && "$SPACE" != example ]]'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          databricks: "true"
+      - name: Read DEV and check both mappings
+        env:
+          DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_AUTH_TYPE: github-oidc
+        run: python -m genie export "$SPACE" --replace
+      - name: Open a review for just the new definition
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git add -- "spaces/$SPACE/space.geniespace.json"
+          if git diff --cached --quiet; then echo "No changes in DEV."; exit 0; fi
+          branch="genie-sync/$SPACE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git switch -c "$branch"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Export DEV definition for $SPACE"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --head "$branch" --base "$BASE" --title "Review DEV changes for $SPACE" \
+            --body "Review SQL, data references and benchmarks. Check the export for confidential values before merging."

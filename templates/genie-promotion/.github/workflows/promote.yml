@@ -1,0 +1,127 @@
+name: Promote Genie
+run-name: "Genie / ${{ inputs.space }} / ${{ inputs.mode }} / ${{ github.sha }}"
+on:
+  workflow_dispatch:
+    inputs:
+      space:
+        description: Folder key under spaces/
+        required: true
+        type: string
+      mode:
+        description: Production releases always re-deploy and test QA first
+        required: true
+        type: choice
+        default: plan-qa
+        options: [plan-qa, qa, plan-prod, prod]
+      allow_create:
+        description: First creation of the final target only (requires a null space_id)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      space:
+        type: string
+        required: true
+      mode:
+        type: string
+        required: true
+      allow_create:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: genie-${{ inputs.space }}
+  cancel-in-progress: false
+
+env:
+  SPACE: ${{ inputs.space }}
+  MODE: ${{ inputs.mode }}
+  ALLOW_CREATE: ${{ inputs.allow_create }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require the default branch and a valid request
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
+          [[ "$SPACE" =~ ^[a-z][a-z0-9-]{0,49}$ && "$SPACE" != example ]]
+          [[ "$MODE" =~ ^(plan-qa|qa|plan-prod|prod)$ ]]
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: python -m unittest discover -s tests -v
+      - run: python -m genie check "$SPACE"
+
+  qa:
+    needs: check
+    if: inputs.mode != 'plan-prod'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    environment: qa
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          databricks: "true"
+      - name: Plan QA or deploy and evaluate
+        env:
+          DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_AUTH_TYPE: github-oidc
+        run: |
+          set -euo pipefail
+          op=deploy
+          if [[ "$MODE" == plan-qa ]]; then op=plan; fi
+          flags=()
+          if [[ "$ALLOW_CREATE" == true && "$MODE" != prod ]]; then flags+=(--allow-create); fi
+          python -m genie "$op" "$SPACE" qa "${flags[@]}"
+
+  prod:
+    needs: [check, qa]
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      ((inputs.mode == 'prod' && needs.qa.result == 'success') ||
+       (inputs.mode == 'plan-prod' && needs.qa.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Set required reviewers and default-branch-only access in GitHub Settings.
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          databricks: "true"
+      - name: Plan production or promote the same reviewed commit
+        env:
+          DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_AUTH_TYPE: github-oidc
+        run: |
+          set -euo pipefail
+          op=plan
+          if [[ "$MODE" == prod ]]; then op=deploy; fi
+          flags=()
+          if [[ "$ALLOW_CREATE" == true ]]; then flags+=(--allow-create); fi
+          python -m genie "$op" "$SPACE" prod "${flags[@]}"

@@ -1,5 +1,9 @@
 # Genie space as code: dev → QA → prod, all through GitHub
 
+> **Managing several Genie spaces?** Start with the [reusable promotion template](templates/genie-promotion/README.md).
+> The [adoption guide](docs/reusable-promotion.md) shows how to run it locally and copy it into a private repository.
+> The root project below continues to run the single-space demo.
+
 This repository versions a Databricks **Genie space** and promotes it from dev to QA to prod with GitHub Actions
 and Declarative Automation Bundles (`databricks bundle deploy`), following Databricks' recommended approach:
 the `genie_spaces` bundle resource, one workspace and one service principal per environment with

@@ -1,0 +1,9 @@
+.build/
+.databricks/
+.databrickscfg
+.venv/
+__pycache__/
+*.py[cod]
+.env*
+*.log
+plan.json

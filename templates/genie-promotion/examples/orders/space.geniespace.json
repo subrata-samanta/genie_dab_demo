@@ -1,0 +1,68 @@
+{
+  "version": 2,
+  "config": {
+    "sample_questions": [
+      {
+        "id": "0123456789abcdef0123456789abc001",
+        "question": ["Show the number of completed orders by region."]
+      }
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      {
+        "identifier": "sales_dev.gold.orders",
+        "column_configs": [
+          {"column_name": "order_id"},
+          {"column_name": "region"},
+          {"column_name": "status"}
+        ]
+      }
+    ],
+    "metric_views": [
+      {"identifier": "sales_dev.metrics.mv_orders"}
+    ]
+  },
+  "instructions": {
+    "text_instructions": [
+      {
+        "id": "0123456789abcdef0123456789abc002",
+        "content": ["Use one row per order. Completed orders have status COMPLETED. Use sales_dev.metrics.mv_orders for net sales."]
+      }
+    ],
+    "example_question_sqls": [
+      {
+        "id": "0123456789abcdef0123456789abc003",
+        "question": ["How many orders were completed?"],
+        "sql": ["SELECT count(*) FROM sales_dev.gold.orders WHERE status = 'COMPLETED'"]
+      }
+    ]
+  },
+  "benchmarks": {
+    "questions": [
+      {
+        "id": "0123456789abcdef0123456789abc004",
+        "question": ["Show the number of completed orders by region."],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": [
+              "SELECT region, count(*) AS completed_orders\n",
+              "FROM `sales_dev`.`gold`.`orders` WHERE status = 'COMPLETED' GROUP BY region"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "0123456789abcdef0123456789abc005",
+        "question": ["What are net sales by region?"],
+        "answer": [
+          {
+            "format": "SQL",
+            "content": ["SELECT region, MEASURE(net_sales) FROM sales_dev.metrics.mv_orders GROUP BY region"]
+          }
+        ]
+      }
+    ]
+  }
+}

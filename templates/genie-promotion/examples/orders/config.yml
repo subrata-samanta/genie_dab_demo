@@ -1,0 +1,39 @@
+# A separate folder under spaces/ represents one independently released Genie space.
+# The folder name is permanent. It determines bundle name and remote state path.
+title: Order analytics
+description: Explore completed orders and net sales by region.
+deployment_root: /Workspace/Applications/genie
+
+# DEV is the authoring space. Export reads it and never writes back.
+dev:
+  host: https://dev.example.invalid
+  space_id: "11111111111111111111111111111111"
+
+qa:
+  host: https://qa.example.invalid
+  warehouse_id: "2222222222222222"
+  space_id: null   # New space only. Pin the ID after its first deployment.
+  suffix: " [QA]"
+  # Optional. Review the COMPLETE list of direct grants before enabling.
+  # permissions:
+  #   - {group_name: qa-genie-owners, level: CAN_MANAGE}
+  #   - {group_name: qa-testers, level: CAN_RUN}
+
+prod:
+  host: https://prod.example.invalid
+  warehouse_id: "3333333333333333"
+  space_id: null
+  suffix: ""
+
+# Every source catalog.schema needs an explicit destination in both targets.
+# An optional full object mapping overrides the namespace for one object.
+namespaces:
+  sales_dev.gold: {qa: sales_qa.curated, prod: sales.gold}
+  sales_dev.metrics: {qa: sales_qa.semantic, prod: sales.semantic}
+objects:
+  sales_dev.metrics.mv_orders: {qa: sales_qa.semantic.mv_orders_v2, prod: sales.semantic.mv_orders}
+
+quality:
+  min_accuracy: 0.80
+  min_questions: 2
+  smoke_question: "Show the number of completed orders by region."

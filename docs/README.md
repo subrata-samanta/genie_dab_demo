@@ -8,6 +8,10 @@ long version: how it works and why.
 
 ## Start here
 
+For an independent release process per Genie space, use the [multi-space adoption guide](reusable-promotion.md).
+The [template documentation](../templates/genie-promotion/docs/README.md) covers its own configuration, quality gates and recovery steps.
+The documents below describe the root demo.
+
 | | |
 |---|---|
 | **[architecture.md](architecture.md)** | The problem this solves, the flow end to end, the three environments, and why each guard exists. **Read this first.** |
