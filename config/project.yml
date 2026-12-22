@@ -1,12 +1,15 @@
 # =============================================================================
-# THE ONLY FILE YOU EDIT when you copy this template for a new Genie space.
-# Everything else - workflows, scripts, tests - is the same for every space.
+# The settings all your Genie spaces share: who can use them, where each environment is, and what the data
+# is called there. Edit this file once, when you copy the template.
+#
+# A space's own settings (name, title, description) are in spaces/<key>/space.yml, which the bootstrap
+# workflow writes. That file can also override anything below for its space.
 #
 # Replace every <placeholder>. This lists the ones that are left:
 #
 #     python scripts/check_config.py
 #
-# Bootstrap refuses to run until there are none. After bootstrapping, also: databricks bundle validate -t dev
+# Bootstrap refuses to run until there are none. Changing this file releases every space.
 #
 # NOT here, on purpose:
 #   * the service principal each environment runs as. That is an identity per environment, not per
@@ -15,25 +18,10 @@
 #   * grants, group membership and row-filter groups for that principal. See docs/access-and-identity.md.
 # =============================================================================
 
-bundle:
-  # FILL IN. Unique per space; names the deployment folder and the record Databricks keeps of the
-  # adopted space. Changing it later makes the bundle forget that space, so pick it once.
-  name: "<short-unique-name>"          # e.g. genie-supply-chain
-
 variables:
 
   # ===========================================================================
-  # FILL IN - the space
-  # ===========================================================================
-  space_title:
-    description: "Title of the space. The environment suffix is appended to it."
-    default: "<Space title>"
-  space_description:
-    description: "One line, shown under the title in the Genie list."
-    default: "<One line about what it answers>"
-
-  # ===========================================================================
-  # FILL IN - who can use the space. The groups must already exist in the workspace.
+  # FILL IN - who can use the spaces. The groups must already exist in the workspace.
   # Access is applied on EVERY deployment and is exact: whatever these produce becomes the space's
   # access, and anything granted by hand in the Genie UI is removed. That is the point - access is
   # reviewed in git. Workspace admins and the deploying service principal keep access regardless.
@@ -49,13 +37,17 @@ variables:
     default: "<readers group>"
 
   # ===========================================================================
-  # Declared here, given their value per target below.
+  # Declared here, given their value per target below or, for the title and description, by each space.
   # A bundle variable has to be declared before a target can assign it - without these entries
   # you get "variable <name> is not defined but is assigned a value".
   # ===========================================================================
+  space_title:
+    description: "Title of the space. The environment suffix is appended to it."
+  space_description:
+    description: "One line, shown under the title in the Genie list."
   warehouse_id:
     description: >-
-      SQL warehouse the space runs on. No default on purpose: warehouse ids are workspace-scoped, so
+      SQL warehouse the spaces run on. No default on purpose: warehouse ids are workspace-scoped, so
       every environment has its own even when the warehouses are named the same, and inheriting one
       would silently point an environment at another workspace's warehouse. Find each id in the
       warehouse's URL (/sql/warehouses/<id>) or with `databricks warehouses list` against that
@@ -80,7 +72,7 @@ variables:
   # ===========================================================================
   deployment_root:
     description: >-
-      Parent folder for the bundle's record of the space. Deliberately not under
+      Parent folder for the bundles' records of the spaces. Deliberately not under
       /Workspace/Users/<whoever deploys>: the record would then depend on the identity running the
       deploy, and a deploy by anyone else would not find the space and would create a second one.
       Restrict write access on this folder to the deploying service principal.
@@ -97,7 +89,7 @@ variables:
 # A workspace per environment is the stronger isolation and what Databricks recommends. One shared
 # workspace also works: repeat the same host and keep the title suffixes, so the spaces can be told apart.
 #
-# `data_map` says what each thing the dev space reads is called in that environment, as `dev name: name
+# `data_map` says what each thing the dev spaces read is called in that environment, as `dev name: name
 # there`. A name is a catalog, a catalog.schema or a catalog.schema.object, with the same number of parts
 # on both sides, and the most specific entry wins. For example:
 #
@@ -106,7 +98,8 @@ variables:
 #     sales_dev.gold.orders: sales_qa.gold.orders_v2    # one table that is named differently
 #     reference: reference                              # the same name in both: say so
 #
-# Everything the space reads must be covered, or the checks stop: an unmapped name would leave this
+# List what all your spaces read, or put what only one of them reads in its space.yml: the two are combined.
+# Everything a space reads must be covered, or the checks stop: an unmapped name would leave this
 # environment reading dev data. dev needs no map, because the space is authored there.
 #
 # The environments themselves (dev -> qa -> prod) are fixed: they are wired into the workflows and must

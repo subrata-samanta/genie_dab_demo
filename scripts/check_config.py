@@ -1,9 +1,11 @@
-"""Is config/project.yml filled in? Exit 1, naming every setting that is not.
+"""Are the settings filled in? Exit 1, naming every one that is not.
 
-    python scripts/check_config.py
+    python scripts/check_config.py                                              the shared settings
+    DATABRICKS_BUNDLE_ROOT=spaces/<key> python scripts/check_config.py          and one space's
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -31,16 +33,35 @@ def placeholders(node, path: str = "") -> list[str]:
     return [f"{path} = {node}"] if isinstance(node, str) and PLACEHOLDER.search(node) else []
 
 
+def shared_names(configs: dict[str, dict]) -> list[str]:
+    """Spaces that share a bundle name or a title. With one name they would overwrite each other's deployment."""
+    out, seen = [], {}
+    for space, cfg in configs.items():
+        for what, value in (("bundle.name", (cfg.get("bundle") or {}).get("name")),
+                            ("space_title", ((cfg.get("variables") or {}).get("space_title") or {}).get("default"))):
+            other = seen.setdefault((what, value), space)
+            if other != space:
+                out.append(f"spaces/{other} and spaces/{space} have the same {what}, {value!r}: each needs its own")
+    return out
+
+
 def main() -> int:
-    todo = placeholders(S.config())
+    space = S.space_dir() if os.environ.get("DATABRICKS_BUNDLE_ROOT") else None
+    todo = placeholders(S.config(space))
     if todo:
-        print("config/project.yml is not filled in yet:")
+        print("The settings are not filled in yet (config/project.yml"
+              + (f", or {space.name}/space.yml" if space else "") + "):")
         for line in todo:
             print(f"  {line}")
         return 1
-    for target in ("qa", "prod"):
-        M.data_map(target)
-    print("config/project.yml OK")
+    clashes = shared_names({p.parent.name: S.config(p.parent) for p in sorted(S.SPACES.glob("*/space.yml"))})
+    if clashes:
+        print("\n".join(f"ERROR: {c}" for c in clashes))
+        return 1
+    if space:
+        for target in ("qa", "prod"):
+            M.data_map(target)
+    print("Settings OK")
     return 0
 
 

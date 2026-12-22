@@ -211,6 +211,7 @@ means nothing in the new workspace. If the data has the same name there, map it 
 in `data_map`.
 
 ```bash
+export DATABRICKS_BUNDLE_ROOT=spaces/<key>
 databricks bundle validate -t qa
 ```
 
@@ -226,6 +227,7 @@ export DATABRICKS_CLIENT_ID=<qa application id>
 export DATABRICKS_CLIENT_SECRET=<a short-lived secret>
 export DATABRICKS_AUTH_TYPE=oauth-m2m
 
+export DATABRICKS_BUNDLE_ROOT=spaces/<key>
 python scripts/check_access.py --target qa
 ```
 
@@ -250,7 +252,7 @@ SELECT MEASURE(<a measure>) FROM <catalog>.<schema>.<a metric view>;   -- not NU
 
 ## Step 8 — Deploy QA
 
-**Actions → 3 · Release → Run workflow**, target `qa`. No SQL.
+**Actions → 3 · Release → Run workflow**, space `all` (or one key), target `qa`. No SQL.
 
 The bundle has no record of a space in the new workspace, so the plan says **create** — correct here.
 `deploy_guard.py` checks the new workspace for a space with the same title, finds none, and allows it.
@@ -287,7 +289,7 @@ what the bundle used to manage them.
 ## If a deployment goes wrong
 
 Nothing here touches dev, and the old QA and prod spaces are untouched until step 10. To back out:
-restore the previous `host` and `warehouse_id` in `config/project.yml` and re-run the release. Spaces
+restore the previous `host` and `warehouse_id` in `config/project.yml` and re-run the release. The settings are shared, so this moves every space. Spaces
 created in the new workspaces stay behind; delete them by hand.
 
 ## Afterwards

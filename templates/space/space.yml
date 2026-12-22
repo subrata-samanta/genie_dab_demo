@@ -1,0 +1,23 @@
+# This space's settings. Everything else comes from config/project.yml.
+
+bundle:
+  # Names the record Databricks keeps of this space. Changing it later makes the bundle forget the space.
+  name: genie-<key>
+
+variables:
+  space_title:
+    default: <title>              # without [DEV] / [QA]: those are added per environment
+  space_description:
+    default: <description>
+
+# To use something different from config/project.yml for this space only, set it here, for example:
+#
+# variables:
+#   readers_group:
+#     default: finance-users
+# targets:
+#   qa:
+#     variables:
+#       warehouse_id: "0123456789abcdef"
+#       data_map:                 # added to the shared data_map
+#         finance_dev: finance_qa

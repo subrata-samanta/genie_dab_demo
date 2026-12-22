@@ -1,7 +1,7 @@
 # Bring the editors' changes from the dev Genie UI into git, without them touching git.
 #
-# On a schedule (or when someone clicks "Run workflow"), export the dev space. If it differs from main, open a
-# pull request (or update the open one) that lists the changes in plain words. A reviewer merges it; the
+# On a schedule (or when someone clicks "Run workflow"), export every dev space. For each one that differs
+# from main, open a pull request (or update the open one) that lists the changes in plain words. A reviewer merges it; the
 # release workflow then deploys it. If the dev space matches main again, the open pull request is closed.
 name: "2 · Sync dev edits into a pull request"
 
@@ -15,20 +15,42 @@ permissions:
   pull-requests: write
   id-token: write
 
-concurrency:
-  group: genie-dev
-  cancel-in-progress: false
-
 jobs:
+  spaces:
+    runs-on: ubuntu-latest
+    outputs:
+      spaces: ${{ steps.pick.outputs.spaces }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet pyyaml
+      - name: Which spaces are there?
+        id: pick
+        run: python scripts/pick_spaces.py
+
   sync:
+    needs: spaces
+    if: needs.spaces.outputs.spaces != '[]'
+    strategy:
+      fail-fast: false              # one space's problem must not stop the others
+      matrix:
+        space: ${{ fromJSON(needs.spaces.outputs.spaces) }}
+    name: ${{ matrix.space }}
     runs-on: ubuntu-latest
     environment: dev
+    concurrency:
+      group: genie-dev-${{ matrix.space }}      # never while a release deploys the same space to dev
+      cancel-in-progress: false
     env:
       DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST || secrets.DATABRICKS_HOST }}
       DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID || secrets.DATABRICKS_CLIENT_ID }}
       DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
       DATABRICKS_AUTH_TYPE: ${{ secrets.DATABRICKS_CLIENT_SECRET != '' && 'oauth-m2m' || 'github-oidc' }}
       TARGET_ENV: dev
+      SPACE: ${{ matrix.space }}
+      DATABRICKS_BUNDLE_ROOT: spaces/${{ matrix.space }}
       # A token of a GitHub App or bot account, so the pull request starts its checks. With the default
       # GITHUB_TOKEN, GitHub does not run workflows on pull requests that a workflow opened.
       GH_TOKEN: ${{ secrets.GENIE_BOT_TOKEN || github.token }}
@@ -37,37 +59,25 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.GENIE_BOT_TOKEN || github.token }}
-      - name: Is the space bootstrapped?
-        id: ready
-        run: |
-          if [ ! -f src/genie_space.geniespace.json ]; then
-            echo "Not bootstrapped yet (run the workflow '1 · Bootstrap'): nothing to sync."
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Check the Databricks settings
-        if: steps.ready.outputs.ok == 'true'
         run: bash scripts/check_settings.sh
 
       - uses: databricks/setup-cli@v1.20.0
-        if: steps.ready.outputs.ok == 'true'
       - uses: actions/setup-python@v6
-        if: steps.ready.outputs.ok == 'true'
         with:
           python-version: "3.12"
-      - if: steps.ready.outputs.ok == 'true'
-        run: pip install --quiet pyyaml
+      - run: pip install --quiet pyyaml
 
       - name: Export the dev space
         id: export
-        if: steps.ready.outputs.ok == 'true'
         run: |
-          cp src/genie_space.geniespace.json "$RUNNER_TEMP/main.json"
-          databricks bundle generate genie-space --resource genie_space --force -t dev
-          python scripts/describe_changes.py "$RUNNER_TEMP/main.json" src/genie_space.geniespace.json > "$RUNNER_TEMP/changes.md"
-          if git diff --quiet -- src/ || python scripts/describe_changes.py --same "$RUNNER_TEMP/main.json" src/genie_space.geniespace.json; then
-            git checkout -- src/                     # same content (at most a different list order): nothing to propose
+          file="$DATABRICKS_BUNDLE_ROOT/genie_space.geniespace.json"
+          cp "$file" "$RUNNER_TEMP/main.json"
+          # the CLI writes the export relative to where it runs, so run it in the space's folder
+          (cd "$DATABRICKS_BUNDLE_ROOT" && DATABRICKS_BUNDLE_ROOT=. databricks bundle generate genie-space --resource genie_space --force -t dev)
+          python scripts/describe_changes.py "$RUNNER_TEMP/main.json" "$file" > "$RUNNER_TEMP/changes.md"
+          if git diff --quiet -- "$file" || python scripts/describe_changes.py --same "$RUNNER_TEMP/main.json" "$file"; then
+            git checkout -- "$file"                     # same content (at most a different list order): nothing to propose
             echo "The dev space matches main."
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
@@ -83,13 +93,13 @@ jobs:
           ACTOR: ${{ github.actor }}
           COUNT: ${{ steps.export.outputs.count }}
         run: |
-          if git rev-parse -q --verify "origin/genie/dev-sync" > /dev/null && git diff --quiet "origin/genie/dev-sync" -- src/; then
+          if git rev-parse -q --verify "origin/genie/dev-sync-$SPACE" > /dev/null && git diff --quiet "origin/genie/dev-sync-$SPACE" -- "$DATABRICKS_BUNDLE_ROOT"; then
             echo "The open pull request already has exactly these changes: nothing to update."
             exit 0
           fi
           when="$(date -u '+%Y-%m-%d %H:%M UTC')"
           {
-            echo "## Changes made in the dev Genie space"
+            echo "## Changes made in the dev Genie space \`$SPACE\`"
             echo
             if [ "$TRIGGER" = "workflow_dispatch" ]; then echo "Captured at $when, on request of @$ACTOR."
             else echo "Captured automatically at $when."; fi
@@ -98,17 +108,17 @@ jobs:
             echo
             echo "---"
             echo "**Reviewer:** check the changes above and this pull request's checks (format checks and the"
-            echo "benchmark results on the dev space). Merging deploys to dev and promotes to QA if its benchmarks pass."
+            echo "benchmark results on the dev space). Merging deploys this space to dev and promotes it to QA if its benchmarks pass."
             echo "New edits in dev update this pull request automatically. To reject a change, have it undone in"
-            echo "the dev space, or run *3 · Release* with target \`dev\` and *discard dev edits*."
+            echo "the dev space, or run *3 · Release* with space \`$SPACE\`, target \`dev\` and *discard dev edits*."
           } > "$RUNNER_TEMP/body.md"
-          bash scripts/open_pr.sh genie/dev-sync "Genie dev changes ($COUNT)" "$RUNNER_TEMP/body.md" \
-            "Genie dev UI changes ($COUNT), captured $when"
+          bash scripts/open_pr.sh "genie/dev-sync-$SPACE" "$SPACE: Genie dev changes ($COUNT)" "$RUNNER_TEMP/body.md" \
+            "$SPACE: Genie dev UI changes ($COUNT), captured $when"
 
       - name: Close the pull request if the dev space matches main again
         if: steps.export.outputs.changed == 'false'
         run: |
-          number="$(gh pr list --head genie/dev-sync --state open --json number | jq -r '.[0].number // empty')"
+          number="$(gh pr list --head "genie/dev-sync-$SPACE" --state open --json number | jq -r '.[0].number // empty')"
           if [ -n "$number" ]; then
             gh pr close "$number" --delete-branch --comment "The dev space matches main again: nothing left to merge."
           fi

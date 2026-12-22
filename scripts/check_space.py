@@ -1,5 +1,6 @@
-"""Static checks of the space JSON (no workspace needed). Exit 1 on an error.
+"""Static checks of a space's JSON (no workspace needed). Exit 1 on an error.
 
+    export DATABRICKS_BUNDLE_ROOT=spaces/<key>
     python scripts/check_space.py
 """
 from __future__ import annotations
@@ -46,9 +47,10 @@ def check(space: dict, text: str, maps: dict[str, dict[str, str]]) -> tuple[list
     for target, mapping in maps.items():
         missing = M.uncovered(space, mapping)
         if missing:
-            errors.append(f"config/project.yml does not say what these are called in {target}, so {target} would "
+            errors.append(f"data_map does not say what these are called in {target}, so {target} would "
                           f"read dev data: {', '.join(missing)}. Add them, or their catalog or schema, to "
-                          f"targets.{target}.variables.data_map (if the name is the same there, map it to itself).")
+                          f"targets.{target}.variables.data_map in config/project.yml, or in space.yml if only this space "
+                          f"reads them (if the name is the same there, map it to itself).")
     graded = [b for b in S.get(space, ("benchmarks", "questions"))
               if any(a.get("format") == "SQL" and a.get("content") for a in b.get("answer", []))]
     if not graded:
@@ -58,10 +60,10 @@ def check(space: dict, text: str, maps: dict[str, dict[str, str]]) -> tuple[list
 
 
 def main() -> int:
-    if not S.SPACE_FILE.exists():
-        print(f"{S.SPACE_FILE.relative_to(S.ROOT)} does not exist yet: run the bootstrap workflow first.")
+    if not S.space_file().exists():
+        print(f"{S.space_file()} does not exist yet: run the bootstrap workflow first.")
         return 1
-    text = S.SPACE_FILE.read_text(encoding="utf-8")
+    text = S.space_file().read_text(encoding="utf-8")
     errors, warnings, notes = check(S.load(), text, {t: M.data_map(t) for t in ("qa", "prod")})
     for n in notes:
         print(f"note: {n}")

@@ -1,5 +1,5 @@
 # Checks on every pull request into main. Make "format" and "validate" required checks (branch protection),
-# so nothing broken can be merged. For the dev-sync pull request, the benchmarks also run on the dev space,
+# so nothing broken can be merged. For a dev-sync pull request, the benchmarks also run on that dev space,
 # which holds exactly the pull request's content, so the reviewer sees the accuracy before merging.
 name: "PR checks"
 
@@ -25,28 +25,36 @@ jobs:
       - run: pip install --quiet pyyaml
       - name: Tests of the scripts
         run: python -m unittest discover -s tests
-      - name: Is the space bootstrapped?
+      - name: Are there any spaces yet?
         id: ready
         run: |
-          if [ -f src/genie_space.geniespace.json ]; then
+          if compgen -G "spaces/*/genie_space.geniespace.json" > /dev/null; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Not bootstrapped yet (run the workflow '1 · Bootstrap'): nothing to check."
+            echo "No space yet (run the workflow '1 · Bootstrap'): nothing to check."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Space JSON checks
         if: steps.ready.outputs.ok == 'true'
         run: |
-          python scripts/check_config.py
-          python scripts/check_space.py
+          failed=0
+          for file in spaces/*/genie_space.geniespace.json; do
+            export DATABRICKS_BUNDLE_ROOT="$(dirname "$file")"
+            echo "== $DATABRICKS_BUNDLE_ROOT"
+            { python scripts/check_config.py && python scripts/check_space.py; } || failed=1
+          done
+          exit $failed
       - name: What this pull request changes
         if: steps.ready.outputs.ok == 'true'
         env:
           BASE: ${{ github.base_ref }}
         run: |
-          git show "origin/$BASE:src/genie_space.geniespace.json" > "$RUNNER_TEMP/base.json" 2> /dev/null || : > "$RUNNER_TEMP/base.json"
-          { echo "### What changes in the Genie space"; echo
-            python scripts/describe_changes.py "$RUNNER_TEMP/base.json" src/genie_space.geniespace.json; } >> "$GITHUB_STEP_SUMMARY"
+          for file in spaces/*/genie_space.geniespace.json; do
+            git diff --quiet "origin/$BASE" -- "$file" && continue
+            git show "origin/$BASE:$file" > "$RUNNER_TEMP/base.json" 2> /dev/null || : > "$RUNNER_TEMP/base.json"
+            { echo "### What changes in \`$(dirname "$file")\`"; echo
+              python scripts/describe_changes.py "$RUNNER_TEMP/base.json" "$file"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          done
 
   validate:
     name: validate
@@ -60,13 +68,13 @@ jobs:
       TARGET_ENV: dev
     steps:
       - uses: actions/checkout@v5
-      - name: Is the space bootstrapped?
+      - name: Are there any spaces yet?
         id: ready
         run: |
-          if [ -f src/genie_space.geniespace.json ]; then
+          if compgen -G "spaces/*/genie_space.geniespace.json" > /dev/null; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Not bootstrapped yet (run the workflow '1 · Bootstrap'): nothing to check."
+            echo "No space yet (run the workflow '1 · Bootstrap'): nothing to check."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Check the Databricks settings
@@ -76,11 +84,18 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
       - name: bundle validate (dev)
         if: steps.ready.outputs.ok == 'true'
-        run: databricks bundle validate -t dev
+        run: |
+          failed=0
+          for file in spaces/*/genie_space.geniespace.json; do
+            export DATABRICKS_BUNDLE_ROOT="$(dirname "$file")"
+            echo "== $DATABRICKS_BUNDLE_ROOT"
+            databricks bundle validate -t dev || failed=1
+          done
+          exit $failed
 
   dev-benchmarks:
     name: dev benchmarks
-    if: github.head_ref == 'genie/dev-sync'
+    if: startsWith(github.head_ref, 'genie/dev-sync-')
     needs: [format, validate]
     runs-on: ubuntu-latest
     environment: dev
@@ -91,8 +106,11 @@ jobs:
       DATABRICKS_AUTH_TYPE: ${{ secrets.DATABRICKS_CLIENT_SECRET != '' && 'oauth-m2m' || 'github-oidc' }}
       TARGET_ENV: dev
       ACCURACY_THRESHOLD: ${{ vars.ACCURACY_THRESHOLD || '0.80' }}
+      BRANCH: ${{ github.head_ref }}
     steps:
       - uses: actions/checkout@v5
+      - name: Which space is this pull request for?
+        run: echo "DATABRICKS_BUNDLE_ROOT=spaces/${BRANCH#genie/dev-sync-}" >> "$GITHUB_ENV"
       - name: Check the Databricks settings
         run: bash scripts/check_settings.sh
       - uses: databricks/setup-cli@v1.20.0

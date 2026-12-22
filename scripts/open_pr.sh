@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Commit the exported space on a bot branch and open (or update) its pull request into main.
+# Commit one exported space (the folder in DATABRICKS_BUNDLE_ROOT) on a bot branch and open (or update) its pull request into main.
 # Used by the bootstrap and dev-sync workflows; needs git and the GitHub CLI (gh, with GH_TOKEN).
 #
 #     bash scripts/open_pr.sh <branch> <pr title> <pr body file> <commit message>
@@ -14,7 +14,7 @@ base="${BASE_BRANCH:-main}"
 git config user.name  "${GIT_AUTHOR_NAME:-genie-sync-bot}"
 git config user.email "${GIT_AUTHOR_EMAIL:-41898282+github-actions[bot]@users.noreply.github.com}"
 git checkout -q -B "$branch"
-git add src/
+git add "$DATABRICKS_BUNDLE_ROOT"
 git commit -q -m "$message"
 git push -q --force origin "$branch"
 

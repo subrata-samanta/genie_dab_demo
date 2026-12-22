@@ -1,27 +1,19 @@
-# Setting up a new Genie space
+# Setting up Genie spaces
 
 ## The short answer
 
-**One file: `config/project.yml`.**
+**Once per repository**: fill in `config/project.yml`, and set up Databricks and GitHub. That is sections 1 to 4,
+and the setup outside the repository takes most of the time.
 
-Nothing else in the repository changes. The workflows, scripts and tests are identical in every copy —
-that is what makes this a template, and it means improvements made in one space can be copied forward
-without redoing any configuration.
-
-The work that actually takes time is outside the repository: the Databricks grants and the GitHub
-environments. Budget your time accordingly.
+**Once per space**: run the bootstrap workflow with a key and the id of the dev space, and merge its pull request.
+For the second space onwards, start at [section 4a](#4a-make-sure-the-space-has-something-to-test-with).
 
 ---
 
 ## 1. Copy the repository
 
-Follow the [quick start](../README.md#quick-start).
-
-The template has no `src/genie_space.geniespace.json`: bootstrap writes it. If you copy from a repository
-that already manages a space, **leave that file out**. Bootstrap refuses to run while it exists, and a deploy
-could push the old space's content into the new space.
-
-Delete `src/*.geniespace.json` if your copy method brought it.
+Follow the [quick start](../README.md#quick-start). The template has no spaces. If you copy from a repository that
+already manages some, delete the folders in `spaces/`: a deploy could push the old spaces' content into yours.
 
 ---
 
@@ -29,31 +21,6 @@ Delete `src/*.geniespace.json` if your copy method brought it.
 
 Every field, and what to put in it. `python scripts/check_config.py` lists the placeholders that are left, and
 bootstrap refuses to run until there are none.
-
-### `bundle.name`
-
-```yaml
-bundle:
-  name: <short-unique-name>          # e.g. genie-supply-chain
-```
-
-A short unique name. It names the deployment folder and the record Databricks keeps of the adopted space.
-
-> **Pick it once.** Changing it later makes the bundle forget which space it manages. The next deploy
-> would try to create a second one — `deploy_guard.py` stops that, but you then have to
-> `bundle deployment bind` every environment back.
-
-### The space
-
-```yaml
-  space_title:
-    default: "<Space Title>"                 # e.g. "Supply Chain Assistant"
-  space_description:
-    default: "<one line about what it answers>"
-```
-
-`space_title` is the name **without** the environment suffix — `[DEV]` and `[QA]` are appended
-automatically, and prod gets none.
 
 ### The warehouse, one per environment
 
@@ -161,8 +128,18 @@ Levels: `CAN_READ`, `CAN_RUN`, `CAN_EDIT`, `CAN_MANAGE`.
   title_suffix:                        # set per target, never by hand
 ```
 
-If you do change `deployment_root`, restrict write access on it to the deploying service principal, and
-remember it has the same "pick it once" consequence as `bundle.name`.
+If you do change `deployment_root`, restrict write access on it to the deploying service principal. Changing it
+once spaces are deployed makes the bundles forget them, so **pick it once**.
+
+### When one space needs something different
+
+Put the same setting in that space's `spaces/<key>/space.yml`. It wins over `config/project.yml` for that space
+only. Maps such as `data_map` are combined, so list just the extra entries. The exception is `space_permissions`,
+where lists are added together: to change who has access, set `readers_group`, `editors_group` or `deployers_group`.
+
+A space whose data only it reads can have those entries in its own file from the start. Copy
+`templates/space/space.yml` to `spaces/<key>/space.yml`, fill it in and merge it before bootstrapping; bootstrap
+keeps a `space.yml` that is already there.
 
 ---
 
@@ -170,16 +147,16 @@ remember it has the same "pick it once" consequence as `bundle.name`.
 
 | File | Why |
 |---|---|
-| `databricks.yml` | the promotion path; identical in every space |
-| `resources/genie_space.genie_space.yml` | built from the variables above |
+| `config/bundle.yml` | the promotion path; the same for every space |
+| `spaces/<key>/databricks.yml` | ties a space to the shared settings; the same in every space |
 | `scripts/`, `tests/`, `.github/workflows/` | the pipeline, identical in every space |
-| `src/genie_space.geniespace.json` | written by the workflows. A hand edit is rejected by the format check and would be overwritten by the next export anyway |
+| `spaces/<key>/genie_space.geniespace.json` | written by the workflows. A hand edit is rejected by the format check and would be overwritten by the next export anyway |
 
 Three names are shared conventions — renaming any of them breaks bootstrap, the deploy guard and the
 tests:
 
 - the resource key `genie_space`
-- the file name `src/genie_space.geniespace.json`
+- the file name `genie_space.geniespace.json`
 - the environment names `dev`, `qa`, `prod`, which must match the GitHub environment names
 
 ---
@@ -203,15 +180,15 @@ This is the part that takes the time. Full detail in
 
 - [ ] that principal added to any **row-filter group** — the silent failure: filtered rows produce a
       working pipeline and an empty answer
-- [ ] `CAN MANAGE` on the dev space it will adopt
+- [ ] `CAN MANAGE` on each dev space it will adopt
 - [ ] the three permission groups exist
 
 **GitHub:**
 
 - [ ] environments `dev`, `qa`, `prod`, lower case, each with `DATABRICKS_HOST` and
       `DATABRICKS_CLIENT_ID` — **pasted with no trailing newline**
-- [ ] `prod`: required reviewers; deployment branches and tags `main` and `genie-prod-v*`
-- [ ] `dev` / `qa`: if you restrict deployment branches, allow `genie-dev-v*` / `genie-qa-v*` too, or
+- [ ] `prod`: required reviewers; deployment branches and tags `main` and `genie-*-prod-v*`
+- [ ] `dev` / `qa`: if you restrict deployment branches, allow `genie-*-dev-v*` / `genie-*-qa-v*` too, or
       resetting dev to an earlier version is blocked
 - [ ] a federation policy per environment with subject `repo:<owner>/<repo>:environment:<env>` — it names
       the **repository**, so a new clone needs its own, or set `DATABRICKS_CLIENT_SECRET` instead
@@ -247,17 +224,23 @@ current. Nothing to configure here.
 
 ## 5. Bootstrap, then validate — in that order
 
-**Actions → 1 · Bootstrap**, with the id of the dev space to adopt (the last part of its URL,
-`.../genie/rooms/<id>`). Merge the pull request it opens.
+**Actions → 1 · Bootstrap**, with:
+
+- **a key** for the space, in lower-case letters, digits and hyphens, such as `supply-chain`. It names the folder,
+  the pull requests and the version tags, so pick it once.
+- **the id** of the dev space to adopt (the last part of its URL, `.../genie/rooms/<id>`).
+
+The title and description come from the dev space, without a trailing `[DEV]`. To change them, edit `space.yml` in
+the pull request it opens. Then merge it.
 
 > `databricks bundle validate` **fails before bootstrap**, with
 > *failed to read serialized genie space from file_path*. That is expected, not a misconfiguration: the
 > resource points at a file only bootstrap creates. Validate afterwards.
 
-If the bootstrap pull request fails the format check with
+If bootstrap stops with
 
 ```
-config/project.yml does not say what these are called in prod, so prod would read dev data: sales_dev.ref.fx ...
+data_map does not say what these are called in prod, so prod would read dev data: sales_dev.ref.fx ...
 ```
 
 then `data_map` does not cover something the space reads. Add it and re-run. This is the normal way to find
@@ -266,6 +249,7 @@ the full list, and nothing in Databricks has changed yet.
 Then:
 
 ```bash
+export DATABRICKS_BUNDLE_ROOT=spaces/<key>
 databricks bundle validate -t dev     # then -t qa and -t prod
 ```
 
@@ -282,6 +266,7 @@ export DATABRICKS_CLIENT_ID=<application-id>
 export DATABRICKS_CLIENT_SECRET=<a short-lived secret>
 export DATABRICKS_AUTH_TYPE=oauth-m2m
 
+export DATABRICKS_BUNDLE_ROOT=spaces/<key>
 python scripts/check_access.py --target dev
 ```
 
@@ -296,10 +281,11 @@ Delete the secret when you are done.
 
 | What you see | What it means |
 |---|---|
-| `failed to read serialized genie space from file_path` | you ran `bundle validate` before bootstrap — expected |
-| `config/project.yml is not filled in yet` | the placeholders listed below the message are still there |
+| `failed to read serialized genie space from file_path` | you ran `bundle validate` before bootstrapping that space — expected |
+| `The settings are not filled in yet` | the placeholders listed below the message are still there |
 | `does not say what these are called in …` | that environment's `data_map` misses something the space reads |
-| `already exists on main: the space is already bootstrapped` | bootstrap is one-time; this repo already has a space |
+| `already exists on main: that space is already bootstrapped` | bootstrap runs once per space; for a new space, pick another key |
+| `is already managed by spaces/…` | that dev space is under version control already, under another key |
 | `403 PERMISSION_DENIED … Failed to fetch tables for the agent` | no catalog grants for the principal in that environment |
 | `net/url: invalid control character in URL` | a GitHub variable was saved with a trailing newline |
 | Smoke test `COMPLETED, 0 row(s)` | a row filter excludes every row for the service principal |

@@ -2,8 +2,9 @@
 
 The JSON is exported from the dev space, so it names the dev tables. Bundles do not substitute variables
 inside a file_path file, so this rewrites the names, in the pipeline's throw-away checkout, using that
-target's data_map in config/project.yml. Never commit the result.
+target's data_map (config/project.yml, plus the space's space.yml). Never commit the result.
 
+    export DATABRICKS_BUNDLE_ROOT=spaces/<key>
     python scripts/map_data.py qa
 
 A data_map key is a catalog, a catalog.schema or a catalog.schema.object as dev names it, and its value is
@@ -26,7 +27,7 @@ AFTER_FROM = re.compile(r"\b(?:from|join)\s+$", re.IGNORECASE)
 
 def data_map(target: str) -> dict[str, str]:
     """The target's data_map, checked, with lower-case keys (Unity Catalog names are case-insensitive)."""
-    where = f"config/project.yml: targets.{target}.variables.data_map"
+    where = f"targets.{target}.variables.data_map"
     raw = S.setting("targets", target, "variables", "data_map")
     if not isinstance(raw, dict) or not raw:
         raise SystemExit(f"{where} must list the dev names and what they are called in {target}")
@@ -120,7 +121,7 @@ def main() -> int:
     if missing:
         print(f"ERROR: no data_map entry for {target} covers: {', '.join(missing)}")
         return 1
-    S.SPACE_FILE.write_text(S.dumps(apply(space, mapping)), encoding="utf-8")
+    S.space_file().write_text(S.dumps(apply(space, mapping)), encoding="utf-8")
     print(f"The space for {target} now reads:")
     for name in sorted(references(space)):
         print(f"  {name} -> {'.'.join(resolve(name.split('.'), mapping))}")

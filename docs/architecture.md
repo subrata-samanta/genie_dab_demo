@@ -6,7 +6,7 @@ A Genie space is configuration — data sources, instructions, trusted example S
 that people edit in a web UI. Databricks keeps **no version history** of a space. There is no undo, no
 record of who changed an instruction, and no way to test a change before the people relying on it see it.
 
-So the space's content is kept in git instead, in one file, and Databricks is treated as a deployment
+So the space's content is kept in git instead, in one file per space, and Databricks is treated as a deployment
 target rather than the source of truth. Everything here follows from that one decision.
 
 The constraint that shapes the design: **the people who improve the space are analysts, not engineers.**
@@ -16,10 +16,10 @@ into a reviewable pull request.
 ## The one file that matters
 
 ```
-src/genie_space.geniespace.json
+spaces/<key>/genie_space.geniespace.json
 ```
 
-This is the whole space: data sources, instructions, example SQL, SQL functions, sample questions and
+There is one per space, and it is the whole space: data sources, instructions, example SQL, SQL functions, sample questions and
 benchmarks. Databricks writes it (`databricks bundle generate genie-space`) and reads it
 (`databricks bundle deploy`). Nothing edits it by hand — the format checks reject a file that is not byte
 identical to what `bundle generate` produces, because a hand-edit would be silently overwritten by the
@@ -27,7 +27,18 @@ next export.
 
 Everything else in the repository exists to move that file safely between three environments.
 
+## Many spaces, one repository
+
+Each folder in `spaces/` is a bundle of its own, with its own deployment record in Databricks, pull requests, version
+tags and releases. The spaces share the workflows, the scripts and `config/project.yml`.
+
+They could have been one bundle with many resources, but `bundle deploy` deploys everything in a bundle. One space
+failing its benchmarks would then have kept every other space out of prod, and a rollback would have rolled back all
+of them.
+
 ## The flow
+
+For each space:
 
 ```
   EDITORS                     GITHUB                              DATABRICKS
@@ -39,8 +50,8 @@ Everything else in the repository exists to move that file safely between three 
                                                                       │ exports it
                       ┌───────────────────────────────────────────────┘
                       ▼
-            pull request "Genie dev changes (n)"
-            branch genie/dev-sync, one commit
+            pull request "<key>: Genie dev changes (n)"
+            branch genie/dev-sync-<key>, one commit
                       │
                       ├── format    check_space.py
                       ├── validate  bundle validate -t dev
@@ -51,12 +62,12 @@ Everything else in the repository exists to move that file safely between three 
                       ▼
             3 · Release (automatic on merge)
                       │
-                      ├─► dev   deploy ─► tag genie-dev-v9  ─► smoke test ──►  dev space
-                      └─► QA    deploy ─► tag genie-qa-v9   ─► benchmark gate ►  QA space
+                      ├─► dev   deploy ─► tag genie-<key>-dev-v9  ─► smoke test ──►  dev space
+                      └─► QA    deploy ─► tag genie-<key>-qa-v9   ─► benchmark gate ►  QA space
                       │
             3 · Release (manual, target prod, approval)
                       │
-                      └─► QA again ─► approval ─► deploy ─► tag genie-prod-v9 ─► smoke test ─► prod space
+                      └─► QA again ─► approval ─► deploy ─► tag genie-<key>-prod-v9 ─► smoke test ─► prod space
 ```
 
 Note what is **not** automatic: nothing reaches prod without a human running the release workflow and a
@@ -116,9 +127,9 @@ Three separate things remember what is deployed, and confusing them causes real 
 
 | | Where | What it holds |
 |---|---|---|
-| The content | `src/genie_space.geniespace.json` on `main` | what the space *should* be |
+| The content | `spaces/<key>/genie_space.geniespace.json` on `main` | what the space *should* be |
 | The bundle's record | `/Workspace/Applications/<bundle.name>/<target>` | which Databricks space this resource is, and what was last deployed |
-| The version history | git tags `genie-<env>-v<n>` | what each environment is running, and what you can go back to |
+| The version history | git tags `genie-<key>-<env>-v<n>` | what each environment is running, and what you can go back to |
 
 The middle one is the subtle one. If the bundle loses its record — a changed `deployment_root`, a renamed
 bundle, a different service principal — it concludes the space does not exist and creates a second one.

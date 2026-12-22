@@ -75,6 +75,7 @@ export DATABRICKS_CLIENT_ID=<application-id>
 export DATABRICKS_CLIENT_SECRET=<the secret>
 export DATABRICKS_AUTH_TYPE=oauth-m2m
 
+export DATABRICKS_BUNDLE_ROOT=spaces/<key>
 python scripts/check_access.py --target dev
 ```
 
@@ -107,8 +108,8 @@ Restrict write access on `deployment_root` to the service principal that deploys
 
 `deploy_guard.py` is the backstop: it refuses any plan that would create a space whose title already
 exists, and prints the `bundle deployment bind` command to adopt the real one instead. When you
-intentionally change `deployment_root`, `bundle.name`, or the deploying principal, run that bind once per
-environment.
+intentionally change `deployment_root`, a space's `bundle.name`, or the deploying principal, run that bind once
+per space and environment.
 
 ## One service principal per environment
 
@@ -122,7 +123,7 @@ UUID), a person's is an email address.
 
 ## Access to the space itself
 
-Managed as code, in `config/project.yml` → `space_permissions`. Deploying sets **exactly** that list and
+Managed as code, by the three groups and `space_permissions` in `config/project.yml`. Deploying sets **exactly** that list and
 removes anything granted by hand. See [configuration.md](configuration.md#access).
 
 ## Symptoms and their causes

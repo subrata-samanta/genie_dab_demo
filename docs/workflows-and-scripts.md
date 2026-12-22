@@ -9,32 +9,33 @@ Every workflow and every script, what it does, and where it is called from. Read
 
 ## 1 · Bootstrap (`.github/workflows/bootstrap.yml`)
 
-**Run once per repository, by hand.** Puts an existing dev Genie space under version control without
-losing it: the space keeps its URL, its id and its saved conversations.
+**Run once per space, by hand.** Puts an existing dev Genie space under version control without losing it: the
+space keeps its URL, its id and its saved conversations.
 
-Input: `space_id`, the last part of the space's URL (`.../genie/rooms/<id>`).
+Inputs: `space`, a short key for it, and `space_id`, the last part of its URL (`.../genie/rooms/<id>`).
 
-1. **Refuses to run twice.** If `src/genie_space.geniespace.json` already exists on `main`, it stops. A
-   second run would overwrite the version history of the space content with a fresh export.
-2. **Exports the space.** `bundle generate genie-space --existing-id <id> --key genie_space`. This also
-   writes a resource YAML, which the step moves aside and restores, so the repository keeps its own
-   variable-driven `resources/genie_space.genie_space.yml`.
-3. **Adopts it.** `bundle deployment bind genie_space <id> -t dev` tells the bundle this existing space
+1. **Creates the folder** `spaces/<key>/` with `new_space.py`, taking the title and description from the dev space.
+   It stops if that key is already in use, or if another folder already manages the same dev space.
+2. **Exports the space.** `bundle generate genie-space --existing-id <id> --key genie_space`. This also writes a
+   resource YAML, which the step deletes: the folder's `databricks.yml` defines the resource.
+3. **Checks** the settings and the export, including that `data_map` covers everything the space reads.
+4. **Adopts it.** `bundle deployment bind genie_space <id> -t dev` tells the bundle this existing space
    is the resource, so later deploys update it instead of creating a new one.
-4. **Opens a pull request** with the first version.
+5. **Opens a pull request** that adds the folder, on branch `genie/bootstrap-<key>`.
 
 ## 2 · Sync dev edits (`.github/workflows/dev-sync.yml`)
 
-**Hourly, and on demand.** This is what makes the whole thing work for non-git users.
+**On a schedule, and on demand.** This is what makes the whole thing work for non-git users. It runs one job per
+space, so a problem with one does not stop the others. Each job:
 
-1. Exports the live dev space over `src/genie_space.geniespace.json`.
+1. Exports the live dev space over its `genie_space.geniespace.json`.
 2. Compares it with what is on `main`, **ignoring list order** — Databricks does not guarantee the order
    of its exported lists, so a plain `git diff` would report changes that are not changes.
 3. If the content is the same, discards the export and does nothing. No commit, no pull request, no noise.
 4. If it differs, writes the change list in plain words and opens or updates the pull request on branch
-   `genie/dev-sync`.
+   `genie/dev-sync-<key>`.
 
-The branch always holds exactly **one commit**, force-pushed. So the pull request always shows
+Each branch always holds exactly **one commit**, force-pushed. So the pull request always shows
 `main` → *the live dev space*, never a history of intermediate saves. Editors keep editing; the same pull
 request keeps updating.
 
@@ -47,9 +48,9 @@ Runs on every pull request into `main`.
 
 | Job | What it checks |
 |---|---|
-| **format** | `check_space.py` — the JSON is valid, ids are well formed, catalogs are right, and the file is formatted exactly as `bundle generate` writes it. Also posts the plain-words change list to the run summary |
-| **validate** | `databricks bundle validate -t dev` |
-| **dev benchmarks** | only for the `genie/dev-sync` pull request: runs the benchmark questions against the dev space |
+| **format** | the scripts' own tests, then for every space `check_config.py` and `check_space.py`: the settings are filled in, the JSON is valid, ids are well formed, `data_map` covers what it reads, and the file is formatted exactly as `bundle generate` writes it. Also posts the plain-words change list to the run summary |
+| **validate** | `databricks bundle validate -t dev`, for every space |
+| **dev benchmarks** | only for a `genie/dev-sync-<key>` pull request: runs the benchmark questions against that dev space |
 
 The third job deserves explanation. The dev space *is* the pull request — it holds exactly the content
 being proposed. So the benchmarks can be run against the real thing before merging, which is why
@@ -58,7 +59,17 @@ space no longer matches the pull request and the benchmark result would be meani
 
 Make **format** and **validate** required checks in branch protection.
 
-## 3 · Release (`.github/workflows/release.yml`)
+## 3 · Release (`.github/workflows/release.yml` and `release-space.yml`)
+
+`release.yml` decides which spaces to release, with `pick_spaces.py`, and calls `release-space.yml` once for each.
+The calls run side by side and independently.
+
+- A push to `main` releases the spaces whose folder it changed, or all of them if it changed `config/`. Changes to
+  scripts, tests, workflows or docs release nothing.
+- *Run workflow* releases the space whose key you type, or `all`. With a single space the field can stay empty.
+- *Discard dev edits* and *overwrite prod edits* work on one space at a time, never on `all`.
+
+For each space:
 
 | Trigger | What runs |
 |---|---|
@@ -89,6 +100,29 @@ sync collects them), QA **overwrites**, prod **refuses** unless you rerun with *
 ---
 
 # Scripts
+
+Scripts that work on one space take it from `DATABRICKS_BUNDLE_ROOT`, the variable the Databricks CLI reads too:
+
+```
+export DATABRICKS_BUNDLE_ROOT=spaces/<key>
+```
+
+## `scripts/pick_spaces.py`
+
+```
+python scripts/pick_spaces.py [--changed-since <commit> | --space <key>]
+```
+
+Decides which spaces a workflow run handles and hands their keys to the job matrix. It refuses a key that has no
+folder, and a rollback where the version tag belongs to a different space than the one typed.
+
+## `scripts/new_space.py`
+
+```
+python scripts/new_space.py <key> <dev space JSON>
+```
+
+Creates a space's folder from `templates/space/`. Files that are already there are kept.
 
 ## `scripts/check_settings.sh`
 
@@ -197,8 +231,8 @@ Static checks, no workspace needed. The **format** check in PR checks and the fi
 python scripts/check_config.py
 ```
 
-Lists every `<placeholder>` left in `config/project.yml` and checks the shape of each `data_map`. Bootstrap runs
-it first, so an unfilled copy stops with a list of settings instead of an error from the CLI.
+Lists every `<placeholder>` left in `config/project.yml`, and refuses two spaces with the same bundle name or
+title. With a space selected it also covers that space's `space.yml` and its `data_map`. Bootstrap runs it first, so an unfilled copy stops with a list of settings instead of an error from the CLI.
 
 ## `scripts/map_data.py`
 
@@ -229,7 +263,7 @@ change a script.
 bash scripts/deploy.sh <target>
 ```
 
-Creates the bundle's resource folder (Databricks does not create it when a space is moved into it, which
+Creates the bundle's resource folder in that target's workspace (Databricks does not create it when a space is moved into it, which
 fails with `Tree node ... does not exist`), then `databricks bundle deploy --auto-approve`.
 
 ## `scripts/tag_release.sh`
@@ -238,14 +272,14 @@ fails with `Tree node ... does not exist`), then `databricks bundle deploy --aut
 bash scripts/tag_release.sh <dev|qa|prod>
 ```
 
-Records what an environment is running, as a tag you can roll back to. One version number per version of
-the space, reused as it promotes:
+Records what an environment is running, as a tag you can roll back to. Each space counts its own versions,
+and a version keeps its number as it promotes:
 
 ```
-genie-dev-v9    genie-qa-v9    genie-prod-v7
+genie-sales-dev-v9    genie-sales-qa-v9    genie-sales-prod-v7
 ```
 
-Writes two tags: `genie-<env>-v<n>` never moves and is the rollback point, `genie-<env>-current` moves
+Writes two tags: `genie-<key>-<env>-v<n>` never moves and is the rollback point, `genie-<key>-<env>-current` moves
 every deploy and says what is running now. Prints the ladder to the run summary.
 
 Run **straight after the deploy**, before the smoke test and the benchmark gate, deliberately: the tag
@@ -258,7 +292,7 @@ gate still leaves that version in QA and the tag has to say so.
 bash scripts/open_pr.sh <branch> <title> <body file> <commit message>
 ```
 
-Commits `src/` on a bot branch and opens or updates its pull request. Force-pushes a single commit, so
+Commits the space's folder on a bot branch and opens or updates its pull request. Force-pushes a single commit, so
 the pull request always shows `main` → the current export. Needs `gh` and `GH_TOKEN`.
 
 ---

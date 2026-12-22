@@ -2,38 +2,60 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-SPACE_FILE = ROOT / "src" / "genie_space.geniespace.json"
-CONFIG_DIR = ROOT / "config"
+SPACES = ROOT / "spaces"
+SPACE_JSON = "genie_space.geniespace.json"
 
 
-def config() -> dict:
-    """This space's configuration: config/*.yml merged, the files the bundle also includes."""
+def space_dir() -> Path:
+    """The space to work on: DATABRICKS_BUNDLE_ROOT, which tells the Databricks CLI the same thing."""
+    root = os.environ.get("DATABRICKS_BUNDLE_ROOT")
+    if not root:
+        raise SystemExit("Which space? Run: export DATABRICKS_BUNDLE_ROOT=spaces/<key>")
+    return ROOT / root
+
+
+def space_file() -> Path:
+    return space_dir() / SPACE_JSON
+
+
+def space_keys() -> list[str]:
+    """The spaces under version control: the folders in spaces/ that hold an exported space."""
+    return sorted(p.parent.name for p in SPACES.glob(f"*/{SPACE_JSON}"))
+
+
+def _merge(base: dict, extra: dict) -> dict:
+    """extra over base, the way the bundle merges the files it includes."""
+    out = dict(base)
+    for key, value in extra.items():
+        both = isinstance(value, dict) and isinstance(out.get(key), dict)
+        out[key] = _merge(out[key], value) if both else value
+    return out
+
+
+def config(space: Path | None = None) -> dict:
+    """The shared settings, config/*.yml, with one space's space.yml over them if given."""
     merged: dict = {}
-    for path in sorted(CONFIG_DIR.glob("*.yml")):
-        for key, value in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).items():
-            if isinstance(value, dict) and isinstance(merged.get(key), dict):
-                merged[key].update(value)
-            else:
-                merged[key] = value
-    if not merged:
-        raise SystemExit(f"no configuration found in {CONFIG_DIR.relative_to(ROOT)}/ (expected project.yml)")
+    for path in sorted((ROOT / "config").glob("*.yml")) + ([space / "space.yml"] if space else []):
+        merged = _merge(merged, yaml.safe_load(path.read_text(encoding="utf-8")) or {})
     return merged
 
 
 def setting(*path: str):
-    """One value from the configuration, e.g. setting('variables', 'space_title', 'default')."""
-    node = config()
+    """One setting of the space being worked on, e.g. setting('variables', 'space_title', 'default')."""
+    node = config(space_dir())
     for key in path:
         if not isinstance(node, dict) or key not in node:
-            raise SystemExit(f"config/project.yml: {'.'.join(path)} is not set")
+            raise SystemExit(f"{'.'.join(path)} is not set, in config/project.yml or this space's space.yml")
         node = node[key]
     return node
+
 
 # id-bearing lists, with the words a reader understands
 SECTIONS = {
@@ -52,8 +74,8 @@ HEX32 = re.compile(r"^[0-9a-f]{32}$")
 _SORT_KEYS = ("id", "identifier", "column_name", "name")
 
 
-def load(path: Path | str = SPACE_FILE) -> dict:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+def load(path: Path | str | None = None) -> dict:
+    return json.loads(Path(path or space_file()).read_text(encoding="utf-8"))
 
 
 def dumps(space: dict) -> str:

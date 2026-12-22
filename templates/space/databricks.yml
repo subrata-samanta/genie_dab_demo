@@ -1,0 +1,16 @@
+# One Genie space, as a bundle of its own. The same in every space: there is nothing to edit here.
+#   space.yml                      this space's settings
+#   genie_space.geniespace.json    its content, written by the workflows
+include:
+  - ../../config/*.yml
+  - space.yml               # last, so it wins over the shared settings
+
+resources:
+  genie_spaces:
+    genie_space:
+      title: "${var.space_title}${var.title_suffix}"
+      description: ${var.space_description}
+      file_path: genie_space.geniespace.json
+      warehouse_id: ${var.warehouse_id}
+      # Access is code: deploying sets exactly this list and removes anything added by hand in the UI.
+      permissions: ${var.space_permissions}

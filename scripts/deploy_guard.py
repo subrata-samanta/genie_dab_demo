@@ -50,9 +50,10 @@ def decide(plan: dict, local: dict, policy: str) -> tuple[str, bool, str]:
                 f"This happens when the bundle has no record of the space - a new deployment folder "
                 f"(workspace.root_path), a new service principal, or a renamed bundle. Point the bundle at "
                 f"the space that already exists instead of creating another:\n\n"
+                f"    export DATABRICKS_BUNDLE_ROOT=spaces/<key>\n"
                 f"    databricks bundle deployment bind genie_space {twin[0]} -t <target> --auto-approve\n\n"
                 f"If you really do want a separate second space, give it a different space_title in "
-                f"config/project.yml.")
+                f"its space.yml.")
         return "ok", True, "first deployment to this environment: the space will be created"
     etag = (entry.get("changes") or {}).get("etag") or {}
     edited = etag.get("old") is not None and etag.get("old") != etag.get("remote")
@@ -93,9 +94,15 @@ def existing_space_titled(title: str):
         return None
     try:
         from databricks.sdk import WorkspaceClient
-        for space in WorkspaceClient().genie.list_spaces().spaces or []:
-            if (space.title or "").strip() == title.strip():
-                return space.space_id, space.title
+        w, token = WorkspaceClient(), None
+        while True:
+            page = w.genie.list_spaces(page_token=token)
+            for space in page.spaces or []:
+                if (space.title or "").strip() == title.strip():
+                    return space.space_id, space.title
+            token = page.next_page_token
+            if not token:
+                return None
     except Exception as exc:                        # no SDK, or no permission to list: don't block the deploy
         print(f"note: could not check for an existing space with this title ({type(exc).__name__}); "
               f"skipping the duplicate check")
@@ -119,7 +126,7 @@ def main(argv=None) -> int:
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--on-ui-edits", choices=["keep", "overwrite", "refuse"])
     mode.add_argument("--live-matches", action="store_true")
-    ap.add_argument("--space-file", default=str(S.SPACE_FILE))
+    ap.add_argument("--space-file", help="default: the JSON of the space in DATABRICKS_BUNDLE_ROOT")
     args = ap.parse_args(argv)
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     if args.live_matches:

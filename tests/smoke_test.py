@@ -8,6 +8,7 @@ benchmark gate's job.
 The questions are SMOKE_QUESTIONS (one per line) or, by default, up to three questions that have a trusted
 example SQL in the space (the ones Genie answers most reliably); failing that, benchmark questions.
 
+    export DATABRICKS_BUNDLE_ROOT=spaces/<key>
     export GENIE_SPACE_ID=$(databricks bundle summary -t dev -o json | jq -r '.resources.genie_spaces.genie_space.id')
     python tests/smoke_test.py
 
@@ -15,7 +16,6 @@ Auth: the standard DATABRICKS_* environment variables or CLI profile. Requires: 
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
@@ -23,13 +23,14 @@ from pathlib import Path
 
 from databricks.sdk import WorkspaceClient
 
-SPACE_FILE = Path(__file__).resolve().parent.parent / "src" / "genie_space.geniespace.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import space_lib as S                                                      # noqa: E402
 
 
 def questions() -> list[str]:
     if os.environ.get("SMOKE_QUESTIONS", "").strip():
         return [q.strip() for q in os.environ["SMOKE_QUESTIONS"].splitlines() if q.strip()]
-    space = json.loads(SPACE_FILE.read_text(encoding="utf-8"))
+    space = S.load()
     examples = [e for e in (space.get("instructions") or {}).get("example_question_sqls", []) if not e.get("parameters")]
     bench = [b for b in (space.get("benchmarks") or {}).get("questions", [])
              if any(a.get("format") == "SQL" for a in b.get("answer", []))]

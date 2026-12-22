@@ -4,6 +4,7 @@ Genie answers every question as the identity that asks it, so the service princi
 yours - decides whether the deployed space works. This checks it before the space is deployed, and
 names the fix, instead of leaving it to surface later as an empty answer or a 403 at deploy time.
 
+    export DATABRICKS_BUNDLE_ROOT=spaces/<key>
     python scripts/check_access.py --target qa
 
 Checks, for the catalogs the space JSON actually references:
@@ -54,11 +55,11 @@ def data_sources(space: dict) -> list[str]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", required=True, help="dev, qa or prod (used only for the messages)")
-    ap.add_argument("--warehouse-id", help="defaults to the warehouse named in config/project.yml")
+    ap.add_argument("--warehouse-id", help="defaults to the warehouse in the settings")
     args = ap.parse_args(argv)
 
-    if not S.SPACE_FILE.exists():
-        print(f"{S.SPACE_FILE.relative_to(S.ROOT)} does not exist yet: run the bootstrap workflow first. "
+    if not S.space_file().exists():
+        print(f"{S.space_file()} does not exist yet: run the bootstrap workflow first. "
               f"There are no data sources to check until the space is under version control.")
         return 1
 

@@ -1,27 +1,28 @@
-# Promote what is on main: dev -> QA (benchmark gate) -> prod (approval).
+# Promote what is on main: dev -> QA (benchmark gate) -> prod (approval), one space at a time or all of them.
 #
-#   push to main (a merged pull request)   check -> dev (+ smoke test) -> QA (+ benchmark gate)
+#   push to main (a merged pull request)   the spaces it changed: check -> dev (+ smoke test) -> QA (+ benchmark gate)
 #   Run workflow, target dev                check -> dev                  (with "discard dev edits": reject them)
 #   Run workflow, target qa                 check -> QA (+ benchmark gate)
 #   Run workflow, target prod               check -> QA (+ benchmark gate) -> approval -> prod (+ smoke test, tag)
 #
-# Prod therefore always gets a version that passed the QA gate in the same run, and every prod deployment is
-# tagged genie-<env>-v<n>. Rollback: Run workflow from an earlier tag ("Use workflow from"), target that environment.
+# Every space goes through release-space.yml on its own, so one that fails does not hold up the others.
+#
+# Prod therefore always gets a version that passed the QA gate in the same run, and every deployment is
+# tagged genie-<key>-<env>-v<n>. Rollback: Run workflow from an earlier tag of that space ("Use workflow from").
 name: "3 · Release: dev → QA → prod"
 
 on:
   push:
     branches: [main]
     paths:
-      - "src/**"
-      - "config/**"
-      - "resources/**"
-      - "databricks.yml"
-      - "scripts/**"
-      - "tests/**"
-      - ".github/workflows/release.yml"
+      - "spaces/**"              # releases that space
+      - "config/**"              # shared by every space: releases them all
   workflow_dispatch:
     inputs:
+      space:
+        description: "Space to release: its key (folder in spaces/), or 'all'. Leave empty if there is only one"
+        required: false
+        type: string
       target:
         description: "Deploy up to"
         required: true
@@ -38,154 +39,53 @@ on:
         default: false
 
 permissions:
-  contents: write          # the genie-<env>-v<n> tags
+  contents: write          # the version tags
   id-token: write          # passwordless login to Databricks (workload identity federation)
 
-concurrency:
-  group: genie-release
-  cancel-in-progress: false
-
 jobs:
-  check:
+  pick:
+    name: which spaces
     runs-on: ubuntu-latest
     outputs:
-      ready: ${{ steps.ready.outputs.ready }}
+      spaces: ${{ steps.pick.outputs.spaces }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install --quiet pyyaml
-      - name: Space JSON checks
-        id: ready
+      - name: Which spaces?
+        id: pick
+        env:
+          BEFORE: ${{ github.event.before }}
+          SPACE: ${{ inputs.space }}
+          OVERWRITE: ${{ inputs.discard_dev_edits || inputs.overwrite_prod_edits }}
         run: |
-          if [ ! -f src/genie_space.geniespace.json ]; then
-            echo "Not bootstrapped yet (run the bootstrap workflow): nothing to release."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            python scripts/pick_spaces.py --changed-since "$BEFORE"
+          elif [ "$OVERWRITE" = "true" ]; then
+            python scripts/pick_spaces.py --space "$SPACE" --one
+          else
+            python scripts/pick_spaces.py --space "$SPACE"
           fi
-          python scripts/check_config.py
-          python scripts/check_space.py
-          echo "ready=true" >> "$GITHUB_OUTPUT"
 
-  dev:
-    needs: check
-    if: needs.check.outputs.ready == 'true' && (github.event_name == 'push' || inputs.target == 'dev')
-    runs-on: ubuntu-latest
-    environment: dev
+  release:
+    needs: pick
+    if: needs.pick.outputs.spaces != '[]'
+    strategy:
+      fail-fast: false              # one space's problem must not stop the others
+      matrix:
+        space: ${{ fromJSON(needs.pick.outputs.spaces) }}
+    name: ${{ matrix.space }}
     concurrency:
-      group: genie-dev            # never at the same time as a dev sync
+      group: genie-release-${{ matrix.space }}
       cancel-in-progress: false
-    env:
-      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST || secrets.DATABRICKS_HOST }}
-      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID || secrets.DATABRICKS_CLIENT_ID }}
-      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
-      DATABRICKS_AUTH_TYPE: ${{ secrets.DATABRICKS_CLIENT_SECRET != '' && 'oauth-m2m' || 'github-oidc' }}
-      TARGET_ENV: dev
-    steps:
-      - uses: actions/checkout@v5
-      - name: Check the Databricks settings
-        run: bash scripts/check_settings.sh
-      - uses: databricks/setup-cli@v1.20.0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: pip install --quiet databricks-sdk pyyaml
-      - name: Can this service principal read the data?
-        run: python scripts/check_access.py --target dev
-      - name: Check the live dev space
-        id: guard
-        env:
-          POLICY: ${{ inputs.discard_dev_edits && 'overwrite' || 'keep' }}
-        run: |
-          databricks bundle plan -t dev -o json > "$RUNNER_TEMP/plan.json"
-          python scripts/deploy_guard.py "$RUNNER_TEMP/plan.json" --on-ui-edits "$POLICY"
-      - name: bundle deploy -t dev
-        if: steps.guard.outputs.deploy == 'true'
-        run: bash scripts/deploy.sh dev
-      - name: Record what dev now runs
-        if: steps.guard.outputs.deploy == 'true'
-        run: bash scripts/tag_release.sh dev
-      - name: Smoke test
-        run: |
-          export GENIE_SPACE_ID=$(databricks bundle summary -t dev -o json | jq -r '.resources.genie_spaces.genie_space.id')
-          python tests/smoke_test.py
-
-  qa:
-    needs: [check, dev]
-    if: >-
-      ${{ !cancelled() && needs.check.outputs.ready == 'true' && needs.dev.result != 'failure' &&
-          (github.event_name == 'push' || inputs.target == 'qa' || inputs.target == 'prod') }}
-    runs-on: ubuntu-latest
-    environment: qa
-    env:
-      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST || secrets.DATABRICKS_HOST }}
-      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID || secrets.DATABRICKS_CLIENT_ID }}
-      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
-      DATABRICKS_AUTH_TYPE: ${{ secrets.DATABRICKS_CLIENT_SECRET != '' && 'oauth-m2m' || 'github-oidc' }}
-      TARGET_ENV: qa
-      ACCURACY_THRESHOLD: ${{ vars.ACCURACY_THRESHOLD || '0.80' }}
-    steps:
-      - uses: actions/checkout@v5
-      - name: Check the Databricks settings
-        run: bash scripts/check_settings.sh
-      - uses: databricks/setup-cli@v1.20.0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: pip install --quiet databricks-sdk pyyaml
-      - name: Point the space at the QA data
-        run: python scripts/map_data.py qa
-      - name: Can this service principal read the data?
-        run: python scripts/check_access.py --target qa
-      - name: Check the live QA space
-        run: |
-          databricks bundle plan -t qa -o json > "$RUNNER_TEMP/plan.json"
-          python scripts/deploy_guard.py "$RUNNER_TEMP/plan.json" --on-ui-edits overwrite
-      - name: bundle deploy -t qa
-        run: bash scripts/deploy.sh qa
-      - name: Record what QA now runs
-        run: bash scripts/tag_release.sh qa
-      - name: Benchmark gate
-        run: |
-          export GENIE_SPACE_ID=$(databricks bundle summary -t qa -o json | jq -r '.resources.genie_spaces.genie_space.id')
-          python tests/benchmark_gate.py
-
-  prod:
-    needs: qa
-    if: ${{ !cancelled() && needs.qa.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.target == 'prod' }}
-    runs-on: ubuntu-latest
-    environment: prod            # required reviewers approve here
-    env:
-      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST || secrets.DATABRICKS_HOST }}
-      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID || secrets.DATABRICKS_CLIENT_ID }}
-      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
-      DATABRICKS_AUTH_TYPE: ${{ secrets.DATABRICKS_CLIENT_SECRET != '' && 'oauth-m2m' || 'github-oidc' }}
-      TARGET_ENV: prod
-    steps:
-      - uses: actions/checkout@v5
-      - name: Check the Databricks settings
-        run: bash scripts/check_settings.sh
-      - uses: databricks/setup-cli@v1.20.0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: pip install --quiet databricks-sdk pyyaml
-      - name: Point the space at the prod data
-        run: python scripts/map_data.py prod
-      - name: Can this service principal read the data?
-        run: python scripts/check_access.py --target prod
-      - name: Check the live prod space
-        env:
-          POLICY: ${{ inputs.overwrite_prod_edits && 'overwrite' || 'refuse' }}
-        run: |
-          databricks bundle plan -t prod -o json > "$RUNNER_TEMP/plan.json"
-          python scripts/deploy_guard.py "$RUNNER_TEMP/plan.json" --on-ui-edits "$POLICY"
-      - name: bundle deploy -t prod
-        run: bash scripts/deploy.sh prod
-      - name: Record what prod now runs
-        run: bash scripts/tag_release.sh prod
-      - name: Smoke test
-        run: |
-          export GENIE_SPACE_ID=$(databricks bundle summary -t prod -o json | jq -r '.resources.genie_spaces.genie_space.id')
-          python tests/smoke_test.py
+    uses: ./.github/workflows/release-space.yml
+    with:
+      space: ${{ matrix.space }}
+      target: ${{ inputs.target || '' }}
+      discard_dev_edits: ${{ inputs.discard_dev_edits || false }}
+      overwrite_prod_edits: ${{ inputs.overwrite_prod_edits || false }}
+    secrets: inherit
