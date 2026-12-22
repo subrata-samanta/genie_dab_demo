@@ -1,4 +1,4 @@
-# Genie space as code: dev → QA → prod, all through GitHub
+# Databricks Genie CI/CD: promote a Genie space from dev to QA to prod with GitHub Actions
 
 This repository versions a Databricks **Genie space** and promotes it from dev to QA to prod with GitHub Actions
 and Declarative Automation Bundles (`databricks bundle deploy`), following Databricks' recommended approach:
@@ -371,3 +371,9 @@ tests/benchmark_gate.py                 Genie benchmark evaluation with a thresh
 - CI/CD best practices: https://docs.databricks.com/dev-tools/ci-cd/best-practices
 - GitHub Actions with workload identity federation: https://docs.databricks.com/dev-tools/ci-cd/github · example: https://docs.databricks.com/aws/en/dev-tools/databricks-apps/cicd-github-actions
 - Genie benchmarks: https://docs.databricks.com/aws/en/genie/benchmarks
+
+## Related projects
+
+- [ai-ready-retail-data-genie-demo](https://github.com/subrata-samanta/ai-ready-retail-data-genie-demo): messy retail data turned into a semantic layer Databricks Genie can query
+- [universal-text2sql](https://github.com/subrata-samanta/universal-text2sql): text-to-SQL agent that works out the schema and join paths of any SQLAlchemy database by itself
+- [Databrick-RAG](https://github.com/subrata-samanta/Databrick-RAG): RAG pipeline on Databricks with Vector Search, MLflow and Mosaic AI
