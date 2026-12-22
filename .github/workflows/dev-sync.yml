@@ -1,13 +1,13 @@
 # Bring the editors' changes from the dev Genie UI into git, without them touching git.
 #
-# Every hour (or when someone clicks "Run workflow"), export the dev space. If it differs from main, open a
+# On a schedule (or when someone clicks "Run workflow"), export the dev space. If it differs from main, open a
 # pull request (or update the open one) that lists the changes in plain words. A reviewer merges it; the
 # release workflow then deploys it. If the dev space matches main again, the open pull request is closed.
 name: "2 · Sync dev edits into a pull request"
 
 on:
   schedule:
-    - cron: "7 * * * *"          # hourly, at minute 7
+    - cron: "7 * * * *"          # hourly at best: GitHub delays and skips scheduled runs
   workflow_dispatch:              # the "Run workflow" button: sync now
 
 permissions:

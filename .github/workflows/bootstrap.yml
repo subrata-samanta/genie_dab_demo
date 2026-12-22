@@ -45,6 +45,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --quiet pyyaml
+      - name: Is config/project.yml filled in?
+        run: python scripts/check_config.py
 
       - name: Stop if the space is already under version control
         run: |

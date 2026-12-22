@@ -14,6 +14,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "config/**"
       - "resources/**"
       - "databricks.yml"
       - "scripts/**"
@@ -63,6 +64,7 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          python scripts/check_config.py
           python scripts/check_space.py
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
@@ -132,8 +134,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --quiet databricks-sdk pyyaml
-      - name: Point the space at the QA catalog
-        run: bash scripts/set_catalog.sh qa
+      - name: Point the space at the QA data
+        run: python scripts/map_data.py qa
       - name: Can this service principal read the data?
         run: python scripts/check_access.py --target qa
       - name: Check the live QA space
@@ -169,8 +171,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --quiet databricks-sdk pyyaml
-      - name: Point the space at the prod catalog
-        run: bash scripts/set_catalog.sh prod
+      - name: Point the space at the prod data
+        run: python scripts/map_data.py prod
       - name: Can this service principal read the data?
         run: python scripts/check_access.py --target prod
       - name: Check the live prod space

@@ -15,11 +15,11 @@ environments. Budget your time accordingly.
 
 ## 1. Copy the repository
 
-GitHub → **Use this template**, or clone and push to a new remote.
+Follow the [quick start](../README.md#quick-start).
 
-**Do not copy `src/genie_space.geniespace.json`.** Bootstrap writes it for the new space. If you bring
-the old one along, the first format check fails on a catalog mismatch, and worse, a deploy could push the
-old space's content into the new space.
+The template has no `src/genie_space.geniespace.json`: bootstrap writes it. If you copy from a repository
+that already manages a space, **leave that file out**. Bootstrap refuses to run while it exists, and a deploy
+could push the old space's content into the new space.
 
 Delete `src/*.geniespace.json` if your copy method brought it.
 
@@ -27,7 +27,8 @@ Delete `src/*.geniespace.json` if your copy method brought it.
 
 ## 2. Edit `config/project.yml`
 
-Every field, and what to put in it.
+Every field, and what to put in it. `python scripts/check_config.py` lists the placeholders that are left, and
+bootstrap refuses to run until there are none.
 
 ### `bundle.name`
 
@@ -101,52 +102,46 @@ pinned workspace.
 If all three environments share one workspace, repeat the same host. Delete the `workspace:` blocks to
 take the host only from `DATABRICKS_HOST`.
 
-### The catalogs
+### The data
 
 ```yaml
-  dev_catalog:
-    default: <dev catalog>
 targets:
-  dev:
-    variables:
-      catalog: <dev catalog>
   qa:
     variables:
-      catalog: <qa catalog>
+      data_map:
+        <dev catalog>: <qa catalog>
   prod:
     variables:
-      catalog: <prod catalog>
+      data_map:
+        <dev catalog>: <prod catalog>
 ```
 
-`dev_catalog` is load-bearing and easy to get wrong. It must match the catalog the **exported JSON
-actually references**, because `set_catalog.sh` rewrites exactly that string when deploying to QA and
-prod, and `check_space.py` rejects a space that references anything else.
+Bootstrap exports the dev space, so the JSON names the dev tables. `data_map` says what each of them is called
+in QA and in prod. An entry can be as broad or as narrow as your naming needs:
 
-With a workspace per environment the catalog can keep the **same name** in all three — the workspace
-already separates them — in which case set all four values the same and `set_catalog.sh` rewrites
-nothing.
+| Your environments differ in | Entry |
+|---|---|
+| the catalog | `sales_dev: sales_qa` |
+| the schema, in one shared catalog | `main.dev_sales: main.qa_sales` |
+| the name of one table | `sales_dev.gold.orders: sales_qa.gold.orders_v2` |
+| nothing (each workspace uses the same names) | `sales: sales` |
 
-You will usually not know it until after bootstrap. That is fine — see step 5.
+Both sides have the same number of parts, and the most specific entry wins. The names are rewritten in the
+data sources, the SQL (examples, benchmarks, snippets, joins) and the instructions.
+
+Everything the space reads must be covered. If something is missing, the checks stop and list it, because an
+unmapped name would leave QA or prod reading dev data. You will usually not know the full list until bootstrap
+has exported the space, and that is fine: see step 5.
 
 ### Who can use the space
 
 ```yaml
-  space_permissions:
-    default:                                      # qa and prod
-      - level: CAN_MANAGE
-        group_name: <release managers group>
-      - level: CAN_RUN
-        group_name: <readers group>
-targets:
-  dev:
-    variables:
-      space_permissions:                          # dev also lets the editors edit
-        - level: CAN_MANAGE
-          group_name: <release managers group>
-        - level: CAN_EDIT
-          group_name: <editors group>
-        - level: CAN_RUN
-          group_name: <readers group>
+  deployers_group:
+    default: "<release managers group>"     # can manage the space, every environment
+  editors_group:
+    default: "<editors group>"              # can edit, dev only
+  readers_group:
+    default: "<readers group>"              # can ask questions, every environment
 ```
 
 Three groups to replace. **They must already exist in the workspace** or the deployment fails.
@@ -247,7 +242,7 @@ Without benchmarks the QA gate fails with *no benchmark could be graded automati
 check warns about it. Without either, the smoke test fails with *there is nothing to ask* rather than
 passing on an empty list.
 
-Both are authored by the editors in the Genie UI. Bootstrap exports them; the hourly sync keeps them
+Both are authored by the editors in the Genie UI. Bootstrap exports them; the scheduled sync keeps them
 current. Nothing to configure here.
 
 ## 5. Bootstrap, then validate — in that order
@@ -262,11 +257,11 @@ current. Nothing to configure here.
 If the bootstrap pull request fails the format check with
 
 ```
-data sources must use the dev catalog 'sc_dev' ... found ['something_else']
+config/project.yml does not say what these are called in prod, so prod would read dev data: sales_dev.ref.fx ...
 ```
 
-then `dev_catalog` does not match the space. Set it to the catalog named in the error and re-run — this
-is the normal way to discover the right value.
+then `data_map` does not cover something the space reads. Add it and re-run. This is the normal way to find
+the full list, and nothing in Databricks has changed yet.
 
 Then:
 
@@ -302,7 +297,8 @@ Delete the secret when you are done.
 | What you see | What it means |
 |---|---|
 | `failed to read serialized genie space from file_path` | you ran `bundle validate` before bootstrap — expected |
-| `data sources must use the dev catalog …` | `dev_catalog` does not match the exported space |
+| `config/project.yml is not filled in yet` | the placeholders listed below the message are still there |
+| `does not say what these are called in …` | that environment's `data_map` misses something the space reads |
 | `already exists on main: the space is already bootstrapped` | bootstrap is one-time; this repo already has a space |
 | `403 PERMISSION_DENIED … Failed to fetch tables for the agent` | no catalog grants for the principal in that environment |
 | `net/url: invalid control character in URL` | a GitHub variable was saved with a trailing newline |

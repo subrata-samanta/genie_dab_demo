@@ -23,6 +23,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --quiet pyyaml
+      - name: Tests of the scripts
+        run: python -m unittest discover -s tests
       - name: Is the space bootstrapped?
         id: ready
         run: |
@@ -34,7 +36,9 @@ jobs:
           fi
       - name: Space JSON checks
         if: steps.ready.outputs.ok == 'true'
-        run: python scripts/check_space.py
+        run: |
+          python scripts/check_config.py
+          python scripts/check_space.py
       - name: What this pull request changes
         if: steps.ready.outputs.ok == 'true'
         env:

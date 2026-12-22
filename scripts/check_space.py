@@ -8,12 +8,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import map_data as M                                                       # noqa: E402
 import space_lib as S                                                      # noqa: E402
 
 V1_FIELDS = {"get_example_values": "enable_format_assistance", "build_value_dictionary": "enable_entity_matching"}
 
 
-def check(space: dict, text: str, dev_catalog: str) -> tuple[list[str], list[str], list[str]]:
+def check(space: dict, text: str, maps: dict[str, dict[str, str]]) -> tuple[list[str], list[str], list[str]]:
     errors, warnings, notes = [], [], []
     if not isinstance(space.get("version"), int):
         errors.append("missing integer 'version'")
@@ -42,11 +43,12 @@ def check(space: dict, text: str, dev_catalog: str) -> tuple[list[str], list[str
                     if old in c:
                         errors.append(f"{t.get('identifier')}.{c.get('column_name')}: '{old}' is a version 1 field; "
                                       f"version 2 uses '{new}'")
-    other = S.catalogs(space) - {dev_catalog}
-    if other:
-        errors.append(f"data sources must use the dev catalog {dev_catalog!r} (the JSON is exported from dev); "
-                      f"found {sorted(other)}. If this is a new space, set variables.dev_catalog.default in "
-                      f"config/project.yml to the catalog it actually reads.")
+    for target, mapping in maps.items():
+        missing = M.uncovered(space, mapping)
+        if missing:
+            errors.append(f"config/project.yml does not say what these are called in {target}, so {target} would "
+                          f"read dev data: {', '.join(missing)}. Add them, or their catalog or schema, to "
+                          f"targets.{target}.variables.data_map (if the name is the same there, map it to itself).")
     graded = [b for b in S.get(space, ("benchmarks", "questions"))
               if any(a.get("format") == "SQL" and a.get("content") for a in b.get("answer", []))]
     if not graded:
@@ -56,12 +58,11 @@ def check(space: dict, text: str, dev_catalog: str) -> tuple[list[str], list[str
 
 
 def main() -> int:
-    dev_catalog = S.setting("variables", "dev_catalog", "default")
     if not S.SPACE_FILE.exists():
         print(f"{S.SPACE_FILE.relative_to(S.ROOT)} does not exist yet: run the bootstrap workflow first.")
         return 1
     text = S.SPACE_FILE.read_text(encoding="utf-8")
-    errors, warnings, notes = check(S.load(), text, dev_catalog)
+    errors, warnings, notes = check(S.load(), text, {t: M.data_map(t) for t in ("qa", "prod")})
     for n in notes:
         print(f"note: {n}")
     for w in warnings:

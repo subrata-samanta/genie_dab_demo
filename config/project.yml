@@ -1,10 +1,12 @@
 # =============================================================================
-# THE ONLY FILE YOU EDIT when you clone this repository for a new Genie space.
+# THE ONLY FILE YOU EDIT when you copy this template for a new Genie space.
 # Everything else - workflows, scripts, tests - is the same for every space.
 #
-# Every value appears exactly once. Fill in the sections marked FILL IN; leave the derived section alone.
+# Replace every <placeholder>. This lists the ones that are left:
 #
-# After bootstrapping, check it with:  databricks bundle validate -t dev
+#     python scripts/check_config.py
+#
+# Bootstrap refuses to run until there are none. After bootstrapping, also: databricks bundle validate -t dev
 #
 # NOT here, on purpose:
 #   * the service principal each environment runs as. That is an identity per environment, not per
@@ -16,7 +18,7 @@
 bundle:
   # FILL IN. Unique per space; names the deployment folder and the record Databricks keeps of the
   # adopted space. Changing it later makes the bundle forget that space, so pick it once.
-  name: genie-dab-demo
+  name: "<short-unique-name>"          # e.g. genie-supply-chain
 
 variables:
 
@@ -25,20 +27,10 @@ variables:
   # ===========================================================================
   space_title:
     description: "Title of the space. The environment suffix is appended to it."
-    default: "FreshCart Sales & Stock Assistant"
+    default: "<Space title>"
   space_description:
     description: "One line, shown under the title in the Genie list."
-    default: "Ask about sales, margin, baskets, promotions and stock across FreshCart stores and online."
-
-  # ===========================================================================
-  # FILL IN - the data
-  # ===========================================================================
-  dev_catalog:
-    description: >-
-      Catalog the dev space reads. Must match the catalog inside src/*.geniespace.json, which is exported
-      from dev. It is also the default for every environment, so when each environment has its own
-      workspace and the catalog is named the same in all of them, this is the only catalog you set.
-    default: freshcart_dev
+    default: "<One line about what it answers>"
 
   # ===========================================================================
   # FILL IN - who can use the space. The groups must already exist in the workspace.
@@ -48,17 +40,17 @@ variables:
   # ===========================================================================
   deployers_group:
     description: "Runs releases; can change the space in any environment."
-    default: freshcart-genie-deployers
+    default: "<release managers group>"
   editors_group:
     description: "Edits the dev space in the Genie UI. dev only."
-    default: freshcart-genie-developers
+    default: "<editors group>"
   readers_group:
     description: "Asks questions. Every environment."
-    default: freshcart-business-users
+    default: "<readers group>"
 
   # ===========================================================================
   # Declared here, given their value per target below.
-  # A bundle variable has to be declared before a target can assign it - without these four entries
+  # A bundle variable has to be declared before a target can assign it - without these entries
   # you get "variable <name> is not defined but is assigned a value".
   # ===========================================================================
   warehouse_id:
@@ -68,9 +60,10 @@ variables:
       would silently point an environment at another workspace's warehouse. Find each id in the
       warehouse's URL (/sql/warehouses/<id>) or with `databricks warehouses list` against that
       workspace. Use a serverless warehouse: Databricks recommends never Classic or Pro for Genie.
-  catalog:
-    description: "This environment's catalog. Defaults to dev_catalog; override per target when it differs."
-    default: ${var.dev_catalog}
+  data_map:
+    description: "What the data the dev space reads is called in this environment. See the qa target below."
+    type: complex
+    default: {}
   space_permissions:
     description: "Access in qa and prod. dev adds the editors; see the dev target below."
     type: complex
@@ -94,17 +87,27 @@ variables:
     default: /Workspace/Applications
 
 # =============================================================================
-# FILL IN - one workspace per environment.
+# FILL IN - each environment: its workspace, its warehouse and the names of its data.
 #
 # `host` is where this environment deploys, and it is AUTHORITATIVE: in CI it takes precedence over
 # DATABRICKS_HOST, so a mis-set GitHub variable cannot redirect a deploy into another environment's
 # workspace. Locally, a profile for a different workspace is refused outright. The environment's
 # credentials must still be valid in the pinned workspace.
 #
-# A workspace per environment is the stronger isolation and what Databricks recommends; the catalog can
-# then be named the same everywhere, so delete the `catalog:` lines below and set only dev_catalog.
-# One shared workspace also works: repeat the same host, and keep the different catalogs and suffixes.
-# Delete the `workspace:` blocks entirely to take the host only from DATABRICKS_HOST.
+# A workspace per environment is the stronger isolation and what Databricks recommends. One shared
+# workspace also works: repeat the same host and keep the title suffixes, so the spaces can be told apart.
+#
+# `data_map` says what each thing the dev space reads is called in that environment, as `dev name: name
+# there`. A name is a catalog, a catalog.schema or a catalog.schema.object, with the same number of parts
+# on both sides, and the most specific entry wins. For example:
+#
+#     sales_dev: sales_qa                               # everything in a catalog
+#     main.dev_sales: main.qa_sales                     # one schema, when the environments share a catalog
+#     sales_dev.gold.orders: sales_qa.gold.orders_v2    # one table that is named differently
+#     reference: reference                              # the same name in both: say so
+#
+# Everything the space reads must be covered, or the checks stop: an unmapped name would leave this
+# environment reading dev data. dev needs no map, because the space is authored there.
 #
 # The environments themselves (dev -> qa -> prod) are fixed: they are wired into the workflows and must
 # match the GitHub environment names.
@@ -113,9 +116,9 @@ targets:
 
   dev:
     workspace:
-      host: https://dbc-dce5877f-fc61.cloud.databricks.com
+      host: "https://<dev workspace URL>"
     variables:
-      warehouse_id: "be6f5ff41b27cf5d"
+      warehouse_id: "<dev warehouse id>"
       title_suffix: " [DEV]"
       # Only dev is editable: that is where the editors work, and the sync exports what they change.
       space_permissions:
@@ -128,15 +131,17 @@ targets:
 
   qa:
     workspace:
-      host: https://dbc-dce5877f-fc61.cloud.databricks.com
+      host: "https://<qa workspace URL>"
     variables:
-      warehouse_id: "be6f5ff41b27cf5d"
-      catalog: freshcart_qa
+      warehouse_id: "<qa warehouse id>"
       title_suffix: " [QA]"
+      data_map:
+        "<dev catalog>": "<qa catalog>"
 
   prod:
     workspace:
-      host: https://dbc-dce5877f-fc61.cloud.databricks.com
+      host: "https://<prod workspace URL>"
     variables:
-      warehouse_id: "be6f5ff41b27cf5d"
-      catalog: freshcart
+      warehouse_id: "<prod warehouse id>"
+      data_map:
+        "<dev catalog>": "<prod catalog>"

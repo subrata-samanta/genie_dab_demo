@@ -201,13 +201,14 @@ In `config/project.yml`, for the target you are migrating:
       host: https://<qa workspace>.cloud.databricks.com
     variables:
       warehouse_id: "<qa warehouse id>"
-      catalog: <qa catalog>
+      data_map:
+        <dev catalog>: <qa catalog>
       title_suffix: " [QA]"
 ```
 
 Both values change: the **host**, and the **warehouse id** — ids are workspace-scoped, so the old one
-means nothing in the new workspace. If the catalog is named the same there, delete the `catalog:` line
-and it inherits `dev_catalog`.
+means nothing in the new workspace. If the data has the same name there, map it to itself
+in `data_map`.
 
 ```bash
 databricks bundle validate -t qa
@@ -293,6 +294,6 @@ created in the new workspaces stay behind; delete them by hand.
 
 - The three `host` values are now genuinely different, so `check_access.py` guards something real: a
   wrong `DATABRICKS_HOST` in any environment is caught before a deploy.
-- `set_catalog.sh` does nothing when the catalog is named the same in every workspace.
+- `map_data.py` changes nothing when `data_map` maps every name to itself.
 - `title_suffix` becomes optional — nothing can confuse two spaces in two different workspaces — though
   `[QA]` still helps anyone with access to several.

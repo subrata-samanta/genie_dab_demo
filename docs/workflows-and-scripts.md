@@ -75,7 +75,7 @@ Each environment job runs the same sequence:
 
 ```
 check_settings.sh        the Databricks settings are present and clean
-set_catalog.sh <env>     (QA and prod only) point the JSON at this environment's catalog
+map_data.py <env>        (QA and prod only) point the JSON at this environment's data
 check_access.py          this identity can read the data
 bundle plan + deploy_guard.py   it is safe to deploy
 deploy.sh <env>          deploy
@@ -169,7 +169,7 @@ request body, the bootstrap pull request, and the PR-checks summary.
 ## `scripts/space_lib.py`
 
 Shared helpers, not run directly. Knows the shape of the space JSON: which lists carry ids, how to
-normalise them for comparison, how to label an item in words, and which catalogs it references. Also
+normalise them for comparison, and how to label an item in words. Also
 loads `config/*.yml` for the other scripts (`config()`, `setting()`).
 
 `dumps()` reproduces exactly the text `bundle generate` writes — that is what the format check compares
@@ -187,22 +187,41 @@ Static checks, no workspace needed. The **format** check in PR checks and the fi
 - ids are 32 lowercase hex characters and unique
 - the space has at least one data source
 - no version 1 field names in a version 2 file
-- **every data source uses the dev catalog** — the JSON is exported from dev, and the catalog rewrite for
-  QA and prod depends on that being true
+- **the `data_map` of QA and of prod covers everything the space reads**: data sources, functions, and tables
+  named in its SQL. An unmapped one would leave that environment reading dev data
 - warns if no benchmark has a SQL answer, which would make the QA gate fail
 
-## `scripts/set_catalog.sh`
+## `scripts/check_config.py`
 
 ```
-bash scripts/set_catalog.sh <qa|prod>
+python scripts/check_config.py
 ```
 
-Rewrites `<dev_catalog>.` to `<this target's catalog>.` throughout the space JSON, in the CI checkout
-only. **Never commit the result.**
+Lists every `<placeholder>` left in `config/project.yml` and checks the shape of each `data_map`. Bootstrap runs
+it first, so an unfilled copy stops with a list of settings instead of an error from the CLI.
 
-Bundles do not substitute variables inside a file referenced by `file_path`, so this is a textual rewrite.
-It verifies afterwards that no reference to the dev catalog survives, and does nothing when the target
-already reads the dev catalog.
+## `scripts/map_data.py`
+
+```
+python scripts/map_data.py <qa|prod>
+```
+
+Rewrites the dev names in the space JSON to this target's names, from its `data_map`, in the CI checkout only.
+**Never commit the result.** Bundles do not substitute variables inside a file referenced by `file_path`, so the
+pipeline has to.
+
+It covers data sources, functions, SQL and instructions, and prints each object with its new name. In SQL only
+full three-part names change, because `sales.amount` there is a column of an alias. It stops when an object is
+not covered.
+
+## `tests/test_offline.py`
+
+```
+python -m unittest discover -s tests
+```
+
+Tests of the scripts that need no workspace, run by the **format** check on every pull request. Add one when you
+change a script.
 
 ## `scripts/deploy.sh`
 

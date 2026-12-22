@@ -1,13 +1,35 @@
-# Genie space as code: dev → QA → prod, all through GitHub
+# Genie promotion template: dev → QA → prod through GitHub
 
-This repository versions a Databricks **Genie space** and promotes it from dev to QA to prod with GitHub Actions
-and Declarative Automation Bundles (`databricks bundle deploy`), following Databricks' recommended approach:
-the `genie_spaces` bundle resource, one workspace and one service principal per environment with
-passwordless login (workload identity federation), trunk-based `main`, benchmarks as the quality gate, and
-approved, tagged releases to prod.
+Copy this repository to put a Databricks **Genie space** under version control and promote it from dev to QA to
+prod with GitHub Actions and Declarative Automation Bundles. One repository holds one space. Everything specific
+to that space goes in `config/project.yml`; the workflows, scripts and tests stay the same in every copy.
+
+## Quick start
+
+1. Copy the files into a new **private** repository (the configuration names your workspaces), without this one's
+   history:
+
+   ```bash
+   git clone --depth 1 --branch genie-promotion-template <this repository's URL> my-genie-space
+   cd my-genie-space && rm -rf .git && git init -b main
+   git add -A && git commit -m "Genie promotion template"
+   git remote add origin <the new repository's URL> && git push -u origin main
+   ```
+
+2. Fill in every `<placeholder>` in `config/project.yml`. `python scripts/check_config.py` lists the ones left
+   (it needs `pip install pyyaml`).
+3. Set up the service principals and the GitHub environments: [One-time setup](#one-time-setup-admin).
+4. **Actions → 1 · Bootstrap** with the id of your existing dev space, then merge the pull request it opens.
+   That releases to dev and QA.
+5. **Actions → 3 · Release**, target `prod`.
+
+Until step 4 the other workflows do nothing, so a fresh copy has no failing runs.
+[docs/new-space-checklist.md](docs/new-space-checklist.md) covers each step field by field.
+
+## How it works
 
 **The people who improve the space never touch git.** They edit the dev space in the Genie UI, as today.
-Every hour a workflow exports the dev space and, when it changed, opens a pull request that lists the
+A scheduled workflow exports the dev space and, when it changed, opens a pull request that lists the
 changes in plain words. A reviewer merges it, and the pipeline does the rest.
 
 ```
@@ -43,11 +65,15 @@ script, every setting, the permission model, and the operations runbook.
 
 1. Improve the **dev** space in the Genie UI: instructions, trusted example SQL, sample questions, and
    **benchmark questions** with their correct SQL (they are the QA exam; Databricks suggests 2–4 phrasings per question).
-2. That's it. Within the hour a pull request *Genie dev changes* appears in GitHub listing what you changed.
+2. That's it. The next sync opens a pull request *Genie dev changes* in GitHub listing what you changed.
    Keep editing: the same pull request is updated.
 3. In a hurry? GitHub → **Actions → 2 · Sync dev edits into a pull request → Run workflow**.
 
 Edit only the **dev** space. QA and prod are read-only for everyone; changes made there are refused or overwritten.
+
+The sync is scheduled hourly, but GitHub runs schedules when it has capacity, so on a quiet repository expect
+a few runs a day. In a public repository it also switches the schedule off after 60 days without a commit
+(Actions → **2 · Sync** → *Enable workflow* turns it back on). **Run workflow** always works straight away.
 
 ## For reviewers
 
@@ -56,7 +82,7 @@ The pull request shows each change in words (`[+]` added, `[-]` removed, `[~]` c
 
 | Check | Meaning |
 |---|---|
-| **format** | the JSON is valid and formatted as Databricks exports it, ids are valid, tables use the dev catalog |
+| **format** | the scripts' own tests pass, the JSON is valid and formatted as Databricks exports it, ids are valid, and `data_map` covers everything the space reads |
 | **validate** | `databricks bundle validate` against dev |
 | **dev benchmarks** | the benchmark questions, run on the dev space (which holds exactly this pull request); accuracy must reach the threshold (80% by default) |
 
@@ -118,8 +144,8 @@ This repository is a template: **one repository per Genie space**. Everything sp
 `config/project.yml`; the workflows, scripts and tests are identical in every copy, so improvements made here
 can be copied forward without re-doing any configuration.
 
-1. **Copy the repository** (GitHub → *Use this template*, or clone and push to a new remote). Do not copy
-   `src/*.geniespace.json` — bootstrap writes it for the new space.
+1. **Copy the repository** as in the [quick start](#quick-start). If you copy from a repository that already
+   manages a space, leave out `src/*.geniespace.json`: bootstrap writes it for the new space.
 2. **Edit `config/project.yml`** — all of it, and nothing else:
 
   | Setting | What to put |
@@ -128,9 +154,8 @@ can be copied forward without re-doing any configuration.
   | `space_title` | the title shown in the Genie list (the `[DEV]` / `[QA]` suffix is added for you) |
   | `space_description` | one line, shown under the title |
   | `targets.<env>.warehouse_id` | the warehouse id **per environment** — ids are workspace-scoped, so each one differs |
-  | `dev_catalog` | the catalog the dev space actually reads — must match what is inside the exported JSON |
-  | `targets.*.catalog` | the catalog for dev, qa and prod |
-  | `space_permissions` | the groups that can run, edit and manage the space. They must already exist in the workspace, and deploying sets **exactly** this list |
+  | `targets.qa` / `targets.prod` `.data_map` | what each catalog, schema or table the dev space reads is called in that environment |
+  | the three groups | who can manage, edit and run the space. They must already exist in the workspace, and deploying sets **exactly** this list |
   | `deployment_root` | usually leave as is. Write access on it should belong only to the deploying service principal |
 
 3. **Set up Databricks and GitHub** for the new space: [One-time setup](#one-time-setup-admin) below — a
@@ -157,8 +182,9 @@ bootstrap, the deploy guard and the tests.
 
 ### If the first bootstrap fails the format check
 
-`data sources must use the dev catalog …` means `dev_catalog` in `config/project.yml` does not match the
-catalog the new space reads. Set it to the catalog named in the error and re-run.
+`config/project.yml does not say what these are called in qa …` lists tables or functions the space reads that
+the `data_map` of that environment does not cover. Add them, or their catalog or schema, and re-run. Nothing in
+Databricks has changed at that point.
 
 ---
 
@@ -184,7 +210,7 @@ and the credentials must be valid in the pinned workspace. If they are not, the 
 authenticate — still better than deploying somewhere unintended.
 
 With a workspace per environment the catalog may keep the **same name** in each, since the workspace
-already separates them — `set_catalog.sh` then does nothing, and `title_suffix` is optional.
+already separates them: map it to itself in `data_map`, and `title_suffix` is optional.
 
 Already running all three in one workspace? **[docs/move-to-separate-workspaces.md](docs/move-to-separate-workspaces.md)**
 is the migration runbook.
@@ -326,7 +352,7 @@ this repository's title and creates QA. From here on, editors just edit dev.
 
 | Situation | What happens |
 |---|---|
-| An editor changes dev | the hourly sync opens or updates the pull request |
+| An editor changes dev | the next sync opens or updates the pull request |
 | Nothing changed | the sync does nothing (no new commits, no noise) |
 | The changes are undone in dev | the sync closes the pull request |
 | A change makes answers wrong | the pull request's **dev benchmarks** check fails; the reviewer doesn't merge |
@@ -338,17 +364,19 @@ this repository's title and creates QA. From here on, editors just edit dev.
 
 ## Files
 ```
-config/project.yml                      EDIT PER SPACE: name, title, warehouse, catalogs
+config/project.yml                      EDIT PER SPACE: name, title, groups, workspaces, warehouses, data_map
 databricks.yml                          the promotion path dev / qa / prod (same for every space)
 resources/genie_space.genie_space.yml   the Genie space resource, built from config/project.yml
 src/genie_space.geniespace.json         the space's content (written by the workflows; created by bootstrap)
-scripts/check_space.py                  format checks of the JSON
+scripts/check_config.py                 is config/project.yml filled in?
+scripts/check_space.py                  format checks of the JSON, and that data_map covers what it reads
 scripts/check_access.py                 can the deploying identity read the space's data? (runs before each deploy)
 scripts/describe_changes.py             the plain-words change list in pull requests
 scripts/deploy_guard.py                 reads `bundle plan`: keep / overwrite / refuse UI edits; refuses to duplicate a space
-scripts/set_catalog.sh                  points the JSON at the qa / prod catalog (bundles don't resolve variables in it)
+scripts/map_data.py                     points the JSON at the qa / prod data (bundles don't resolve variables in it)
 scripts/tag_release.sh                  tags what each environment now runs (genie-<env>-v<n>)
 scripts/open_pr.sh                      commits an export and opens or updates its pull request
+tests/test_offline.py                   tests of the scripts, run on every pull request
 tests/smoke_test.py                     can the deployed space answer (SQL + rows)?
 tests/benchmark_gate.py                 Genie benchmark evaluation with a threshold
 .github/workflows/                      bootstrap, dev-sync, pr-checks, release
@@ -362,8 +390,8 @@ tests/benchmark_gate.py                 Genie benchmark evaluation with a thresh
 - **Benchmarks are the gate**: with no benchmark questions that have a SQL answer, the gate fails. Genie's answers
   vary a little between runs; set the threshold accordingly, and re-run a failed check once before investigating.
   The benchmark API is in Beta.
-- **Catalogs**: the JSON names the dev catalog; `scripts/set_catalog.sh` swaps it for each target's catalog. If
-  your environments differ in schema names too, extend that script.
+- **Data names**: the JSON names the dev tables. `scripts/map_data.py` rewrites them for QA and prod from each
+  environment's `data_map`, in data sources, SQL and instructions, and stops if anything is not covered.
 
 ## References
 - Declarative Automation Bundles resources, `genie_spaces`: https://docs.databricks.com/aws/en/dev-tools/bundles/resources

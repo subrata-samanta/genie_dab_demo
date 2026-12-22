@@ -135,7 +135,7 @@ def main(argv=None) -> int:
     _output(f"deploy={'true' if deploy else 'false'}")
     if os.environ.get("GITHUB_STEP_SUMMARY") and verdict != "ok":
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-            fh.write(f"### {icon} Live space check\n\n{why}\n")
+            fh.write(f"### {label}: live space check\n\n{why}\n")
     return {"destroy": 3, "refuse": 2}.get(verdict, 0)
 
 

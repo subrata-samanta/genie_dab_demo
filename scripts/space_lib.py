@@ -27,7 +27,7 @@ def config() -> dict:
 
 
 def setting(*path: str):
-    """One value from the configuration, e.g. setting('variables', 'dev_catalog', 'default')."""
+    """One value from the configuration, e.g. setting('variables', 'space_title', 'default')."""
     node = config()
     for key in path:
         if not isinstance(node, dict) or key not in node:
@@ -111,13 +111,3 @@ def label(item: dict) -> str:
         first = next((l.strip("# \n") for l in item["content"] if l.strip("# \n")), "")
         return f"{first[:80]}…"
     return str(item.get("id", "?"))
-
-
-def catalogs(space: dict) -> set[str]:
-    """Catalogs of the space's data sources and functions."""
-    out = set()
-    for path in list(DATA_SOURCES) + [("instructions", "sql_functions")]:
-        for item in get(space, path):
-            if "." in item.get("identifier", ""):
-                out.add(item["identifier"].split(".")[0].strip("`"))
-    return out

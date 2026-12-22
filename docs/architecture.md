@@ -35,7 +35,7 @@ Everything else in the repository exists to move that file safely between three 
 
   edit the dev space  ──────────────────────────────────────────►  dev space
   in the Genie UI                                                     │
-                                                                      │ 2 · Sync, hourly
+                                                                      │ 2 · Sync, scheduled
                                                                       │ exports it
                       ┌───────────────────────────────────────────────┘
                       ▼
@@ -76,10 +76,10 @@ Each is its own **Databricks workspace**, pinned per target in `config/project.y
 two must agree or the CLI refuses to run — which is what stops one environment's content reaching
 another's workspace when credentials are wrong.
 
-The catalog may then keep the **same name** in every workspace, since the workspace already separates
-them. Where it does not — including when all three share one workspace — the exported JSON always names
-the dev catalog, so `scripts/set_catalog.sh` rewrites it to the target's catalog in the throw-away CI
-checkout before deploying. That rewrite is never committed, and it does nothing when the names match.
+The data may then keep the **same names** in every workspace, since the workspace already separates it. Where it
+does not, including when all three share one workspace, the exported JSON still names the dev tables, so
+`scripts/map_data.py` rewrites them to the target's names in the throw-away CI checkout before deploying, from
+that target's `data_map`. That rewrite is never committed.
 
 ## Why each guard exists
 

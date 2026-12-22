@@ -45,8 +45,8 @@ and the comment at the top of each file records the one it prevents.
    happily overwrite a live space with whatever `main` says.
 
 2. **Genie answers every question as the identity that asks it.** In CI that is the service principal.
-   Your own access proves nothing — the most expensive failure in this project's history was a row filter
+   Your own access proves nothing — the most expensive failure this pipeline has seen was a row filter
    that returned zero rows for the service principal while answering perfectly in the UI.
 
-3. **The editors never touch git.** They edit the dev space; an hourly workflow turns their work into a
+3. **The editors never touch git.** They edit the dev space; a scheduled workflow turns their work into a
    reviewable pull request. Anything that makes editors use git breaks the premise.

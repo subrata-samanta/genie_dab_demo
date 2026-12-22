@@ -8,7 +8,7 @@ workflows, scripts and tests work unchanged.
 
 | File | Edited per space? | What it holds |
 |---|---|---|
-| `config/project.yml` | **yes — this one** | bundle name, title, warehouse, catalogs, access |
+| `config/project.yml` | **yes — this one** | bundle name, title, access, and per environment the workspace, warehouse and data names |
 | `databricks.yml` | no | the promotion path and deployment folders |
 | `resources/genie_space.genie_space.yml` | no | the resource, built from the variables |
 | `src/genie_space.geniespace.json` | never by hand | the space's content, written by the workflows |
@@ -67,17 +67,17 @@ environment's data.
 
 ### The data
 
-| Variable | |
-|---|---|
-| `dev_catalog` | the catalog the dev space reads. Must match what is inside the exported JSON, or the format check fails |
-| `targets.<env>.catalog` | the catalog for each environment |
+`targets.qa.variables.data_map` and `targets.prod.variables.data_map` say what each catalog, schema or object
+the dev space reads is called in that environment, as `dev name: name there`. dev has none, because the space is
+authored there.
 
-With a workspace per environment the catalog may keep the **same name** everywhere; `set_catalog.sh` then
-rewrites nothing and `title_suffix` becomes optional. Different names per environment work too, which is
-required when the environments share a workspace.
+- Both sides have the same number of parts: catalog, `catalog.schema` or `catalog.schema.object`.
+- The most specific entry wins, and names are rewritten once, never in a chain.
+- Where the name does not change, map it to itself.
+- Everything the space reads must be covered: `check_space.py` fails otherwise, in the pull request.
 
-`dev_catalog` is load-bearing: `set_catalog.sh` rewrites exactly that string when deploying to QA and
-prod, and `check_space.py` enforces that the JSON references nothing else.
+[new-space-checklist.md](new-space-checklist.md#the-data) has an example of each kind. The rewrite itself is
+[`map_data.py`](workflows-and-scripts.md#scriptsmap_datapy).
 
 ### Access
 

@@ -64,12 +64,12 @@ If a reviewer does not want a change that is already in dev, there are two ways 
 
 One repository per space. See [configuration.md](configuration.md).
 
-1. Copy this repository. Do **not** copy `src/*.geniespace.json` — bootstrap writes it.
-2. Edit `config/project.yml`: `bundle.name`, title, description, `dev_catalog`, the group names, and
-   per target the workspace `host` and `warehouse_id`.
+1. Copy the template as in the [quick start](../README.md#quick-start).
+2. Edit `config/project.yml`: `bundle.name`, title, description, the group names, and per target
+   the workspace `host`, `warehouse_id` and `data_map`.
 3. Set up Databricks and GitHub for it — see [access-and-identity.md](access-and-identity.md).
-4. `databricks bundle validate -t dev`, then `-t qa` and `-t prod`.
-5. **Actions → 1 · Bootstrap** with the id of the dev space to adopt, then merge the pull request.
+4. **Actions → 1 · Bootstrap** with the id of the dev space to adopt, then merge the pull request.
+5. `databricks bundle validate -t dev`, then `-t qa` and `-t prod`. It fails before bootstrap, which writes the space file.
 
 ## When the bundle loses track of a space
 
@@ -100,7 +100,7 @@ prints the right one. Confirm with `databricks bundle plan -t <env>` — it shou
 | `check_access.py` reports `[EMPTY]` | same — readable but no rows | as above |
 | `the plan would CREATE a space, but '…' already exists` | the bundle lost its record | bind it, above |
 | `the space was edited in the UI` (prod) | someone edited prod directly | re-make it in dev, or rerun with *overwrite prod edits* |
-| `data sources must use the dev catalog …` | `dev_catalog` does not match the exported JSON | set it in `config/project.yml` |
+| `does not say what these are called in …` | that environment's `data_map` misses something the space reads | add it in `config/project.yml` |
 | `already exists on main: the space is already bootstrapped` | bootstrap is one-time, and this repo is already done | you want dev-sync for changes, or `bundle deployment bind` for re-linking |
 | Benchmark gate fails | the change made answers worse, **or** the data changed underneath | read the per-question table in the run summary |
 | The `prod` job says *skipped* | by design: prod only runs from *Run workflow* with target `prod` | run it that way |
